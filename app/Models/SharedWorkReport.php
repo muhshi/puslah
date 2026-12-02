@@ -2,6 +2,8 @@
 
 namespace App\Models;
 
+use Carbon\Carbon;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -75,17 +77,17 @@ class SharedWorkReport extends Model
     }
 
     /**
-     * Hitung total kegiatan secara instan & efisien via SQL count tanpa memuat attachment/relasi.
+     * Query dasar kegiatan yang masuk ke wadah ini (pivot, FK langsung, explicit ID, atau rentang periode).
      */
-    public function getActivitiesCountAttribute(): int
+    public function activitiesQuery(): Builder
     {
         $explicitIds = is_array($this->activity_ids) ? $this->activity_ids : [];
 
-        return DailyActivity::where(function ($q) use ($explicitIds) {
+        return DailyActivity::query()->where(function ($q) use ($explicitIds) {
             $q->whereHas('sharedWorkReports', fn ($sq) => $sq->where('shared_work_reports.id', $this->id))
                 ->orWhere('shared_work_report_id', $this->id);
 
-            if (!empty($explicitIds)) {
+            if (! empty($explicitIds)) {
                 $q->orWhereIn('id', $explicitIds);
             }
 
@@ -95,7 +97,31 @@ class SharedWorkReport extends Model
                         ->whereBetween('activity_date', [$this->period_start, $this->period_end]);
                 });
             }
-        })->count();
+        });
+    }
+
+    /**
+     * Hitung total kegiatan secara instan & efisien via SQL count tanpa memuat attachment/relasi.
+     */
+    public function getActivitiesCountAttribute(): int
+    {
+        return $this->activitiesQuery()->count();
+    }
+
+    /**
+     * Ambil daftar tanggal unik (Carbon) secara kronologis untuk kegiatan di wadah ini.
+     *
+     * @return Collection<int, Carbon>
+     */
+    public function getActivityDates(): Collection
+    {
+        return $this->activitiesQuery()
+            ->whereNotNull('activity_date')
+            ->orderBy('activity_date', 'asc')
+            ->pluck('activity_date')
+            ->map(fn ($date) => Carbon::parse($date)->locale('id')->startOfDay())
+            ->unique(fn (Carbon $date) => $date->toDateString())
+            ->values();
     }
 
     /**
@@ -104,31 +130,11 @@ class SharedWorkReport extends Model
      */
     public function getActivities(): Collection
     {
-        $explicitIds = is_array($this->activity_ids) ? $this->activity_ids : [];
-
-        $query = DailyActivity::with(['attachments', 'suratTugas'])
-            ->where(function ($q) use ($explicitIds) {
-                // 1. Yang ditautkan via pivot table many-to-many
-                $q->whereHas('sharedWorkReports', fn ($sq) => $sq->where('shared_work_reports.id', $this->id))
-                  ->orWhere('shared_work_report_id', $this->id);
-
-                // 2. Yang ada di daftar ID eksplisit
-                if (!empty($explicitIds)) {
-                    $q->orWhereIn('id', $explicitIds);
-                }
-
-                // 3. Jika diset rentang tanggal & milik user yang sama
-                if ($this->period_start && $this->period_end) {
-                    $q->orWhere(function ($sub) {
-                        $sub->where('user_id', $this->user_id)
-                            ->whereBetween('activity_date', [$this->period_start, $this->period_end]);
-                    });
-                }
-            })
+        return $this->activitiesQuery()
+            ->with(['attachments', 'suratTugas'])
             ->orderBy('activity_date', 'asc')
-            ->orderBy('id', 'asc');
-
-        return $query->get();
+            ->orderBy('id', 'asc')
+            ->get();
     }
 
     /**

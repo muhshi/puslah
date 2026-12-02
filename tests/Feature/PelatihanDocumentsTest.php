@@ -596,4 +596,101 @@ class PelatihanDocumentsTest extends TestCase
 
         Storage::disk('public')->delete($customRelPath);
     }
+
+    public function test_pelatihan_di_kantor_excludes_organik_from_transport_and_uang_harian_but_keeps_atk_and_attendance(): void
+    {
+        $fixture = $this->createPelatihanFixture(includeAtk: true);
+        /** @var Survey $survey */
+        $survey = $fixture['survey'];
+        $survey->update(['is_in_office' => true]);
+
+        [$mitra, $organikPml, $organikInda] = $fixture['users'];
+        $mitra->assignRole('Mitra');
+        $organikPml->assignRole('Organik');
+        $organikInda->assignRole('Organik');
+
+        $this->mock(SipetraUserDataService::class, function ($mock) {
+            $mock->shouldReceive('fetchForUsers')->andReturn([]);
+            $mock->shouldReceive('extractAsal')->andReturn('Demak');
+        });
+
+        $data = app(PelatihanSpjDataBuilder::class)->build($survey->fresh());
+
+        // 1. All 3 participants remain in participant_rows, only 1 Mitra remains in payment_rows
+        $this->assertTrue($data['is_in_office']);
+        $this->assertCount(3, $data['participant_rows']);
+        $this->assertCount(1, $data['payment_rows']);
+        $this->assertSame('Budi Santoso, S.Si', $data['payment_rows'][0]['nama']);
+        $this->assertSame(150000, $data['payment_rows'][0]['transport']);
+        $this->assertSame(100000, $data['payment_rows'][0]['uang_harian']);
+        $this->assertSame(350000, $data['payment_rows'][0]['total']);
+        $this->assertSame(350000, $data['grand_total']);
+
+        // Organik rows have 0 transport & uang_harian in participant_rows
+        $this->assertSame(0, $data['participant_rows'][1]['transport']);
+        $this->assertSame(0, $data['participant_rows'][1]['uang_harian']);
+        $this->assertSame(0, $data['participant_rows'][2]['transport']);
+        $this->assertSame(0, $data['participant_rows'][2]['uang_harian']);
+
+        // 2. Excel Export: BPU has only Mitra, while Lampiran LPD & Tanda Terima ATK still have all 3
+        $export = new PelatihanSpjExport($survey->fresh());
+        $fileName = 'test_spj_in_office.xlsx';
+        Storage::disk('local')->delete($fileName);
+        Excel::store($export, $fileName, 'local');
+
+        $spreadsheet = IOFactory::load(Storage::disk('local')->path($fileName));
+
+        $bpuSheet = $spreadsheet->getSheetByName('Bukti Penerimaan Uang');
+        $this->assertSame('Budi Santoso, S.Si', $bpuSheet->getCell('B12')->getValue());
+        $this->assertSame('JUMLAH', $bpuSheet->getCell('A13')->getValue());
+
+        $lpdSheet = $spreadsheet->getSheetByName('Lampiran LPD');
+        $this->assertSame('Budi Santoso, S.Si', $lpdSheet->getCell('B10')->getValue());
+        $this->assertSame('Siti Aminah, S.Stat', $lpdSheet->getCell('B11')->getValue());
+        $this->assertSame('Joko Widodo, M.Si', $lpdSheet->getCell('B12')->getValue());
+
+        $atkSheet = $spreadsheet->getSheetByName('Tanda Terima ATK');
+        $this->assertSame('Budi Santoso, S.Si', $atkSheet->getCell('B11')->getValue());
+        $this->assertSame('Siti Aminah, S.Stat', $atkSheet->getCell('B12')->getValue());
+        $this->assertSame('Joko Widodo, M.Si', $atkSheet->getCell('B13')->getValue());
+
+        Storage::disk('local')->delete($fileName);
+
+        // 3. Standalone Riil & Tidak Kendaraan HTML only render Mitra (1 page), not Organik
+        $riilHtml = view('pdf.pernyataan_riil_pelatihan', ['survey' => $survey, 'data' => $data])->render();
+        $this->assertSame(1, substr_count($riilHtml, 'PERNYATAAN PENGELUARAN RIIL'));
+        $this->assertStringContainsString('Budi Santoso', $riilHtml);
+        $this->assertStringNotContainsString('Siti Aminah', $riilHtml);
+
+        $tdkHtml = view('pdf.pernyataan_tidak_kendaraan_pelatihan', ['survey' => $survey, 'data' => $data])->render();
+        $this->assertSame(1, substr_count($tdkHtml, 'SURAT PERNYATAAN'));
+        $this->assertStringContainsString('Budi Santoso', $tdkHtml);
+        $this->assertStringNotContainsString('Siti Aminah', $tdkHtml);
+
+        // 4. Bundel SPJ Kelas B (only Organik Inda) skips BPU, Riil, & Tidak Kendaraan, keeps Daftar Hadir, LPD & ATK
+        $kelasBParticipantRows = array_values(array_filter($data['participant_rows'], fn ($r) => $r['kelas'] === 'Kelas B'));
+        $kelasBPaymentRows = array_values(array_filter($data['payment_rows'], fn ($r) => $r['kelas'] === 'Kelas B'));
+        $this->assertCount(1, $kelasBParticipantRows);
+        $this->assertCount(0, $kelasBPaymentRows);
+
+        $kelasBHtml = view('pdf.bundel_spj_pelatihan', [
+            'survey' => $survey,
+            'data' => $data,
+            'kelasNama' => 'Kelas B',
+            'classAttendanceRows' => $kelasBParticipantRows,
+            'classParticipantRows' => $kelasBParticipantRows,
+            'classPaymentRows' => $kelasBPaymentRows,
+            'classGrandTotal' => 0,
+            'classTerbilang' => 'nol rupiah',
+            'logoBase64' => null,
+        ])->render();
+
+        $this->assertStringContainsString('Daftar Hadir Instruktur Daerah', $kelasBHtml);
+        $this->assertStringContainsString('Lampiran Laporan Pelaksanaan Dinas', $kelasBHtml);
+        $this->assertStringContainsString('Tanda Terima Perlengkapan Peserta', $kelasBHtml);
+        $this->assertStringContainsString('Joko Widodo', $kelasBHtml);
+        $this->assertStringNotContainsString('Daftar Bukti Penerimaan Uang Transport', $kelasBHtml);
+        $this->assertStringNotContainsString('PERNYATAAN PENGELUARAN RIIL', $kelasBHtml);
+        $this->assertStringNotContainsString('SURAT PERNYATAAN', $kelasBHtml);
+    }
 }

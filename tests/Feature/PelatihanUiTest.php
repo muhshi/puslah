@@ -109,6 +109,7 @@ class PelatihanUiTest extends TestCase
                 'end_date' => '2026-03-04',
                 'lokasi' => 'Hotel Patra Semarang',
                 'kota_kegiatan' => 'Semarang',
+                'is_in_office' => true,
                 'is_active' => true,
                 'is_multiple' => false,
                 'biaya_transport' => 120000,
@@ -120,6 +121,7 @@ class PelatihanUiTest extends TestCase
         $pelatihan = Survey::where('name', 'Pelatihan Susenas Maret 2026')->first();
         $this->assertNotNull($pelatihan);
         $this->assertTrue($pelatihan->is_pelatihan);
+        $this->assertTrue($pelatihan->is_in_office);
         $this->assertSame('Hotel Patra Semarang', $pelatihan->lokasi);
         $this->assertSame('PROGRAM PENYEDIAAN DAN PELAYANAN INFORMASI STATISTIK (054.01.GG)', $pelatihan->program);
         $this->assertSame('PENYEDIAAN DAN PENGEMBANGAN STATISTIK HARGA (2903)', $pelatihan->kegiatan_dipa);

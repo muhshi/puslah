@@ -1,6 +1,7 @@
 @php
     $riilRows = $paymentRows ?? [];
-    if (empty($riilRows)) {
+    $allOrganikInOffice = empty($riilRows) && ! empty($data['is_in_office']) && ! empty($data['participant_rows']);
+    if (empty($riilRows) && ! $allOrganikInOffice) {
         $riilRows = [[
             'nama_tanpa_gelar' => $data['penyelenggara']['name'] ?? '-',
             'nama' => $data['penyelenggara']['name'] ?? '-',
@@ -16,6 +17,15 @@
         ]];
     }
 @endphp
+
+@if ($allOrganikInOffice)
+    <div class="statement-page riil-page {{ ! empty($isBundled) ? 'bundled-statement' : '' }}">
+        <div class="stmt-title">PERNYATAAN PENGELUARAN RIIL</div>
+        <div class="stmt-paragraph" style="text-align: center; margin-top: 24px;">
+            Tidak ada peserta yang menerima biaya transport pada pelatihan ini karena kegiatan dilaksanakan di Kantor BPS dan seluruh peserta berstatus Pegawai Organik.
+        </div>
+    </div>
+@endif
 
 @foreach ($riilRows as $row)
     @php

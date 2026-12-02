@@ -24,6 +24,7 @@ class PelatihanSpjDataBuilder
     {
         $survey->loadMissing([
             'surveyUsers.user.profile',
+            'surveyUsers.user.roles',
             'penyelenggara.profile',
             'ppk.profile',
             'bendahara.profile',
@@ -114,9 +115,12 @@ class PelatihanSpjDataBuilder
         $allClassesRaw = [];
         $attendanceClassesRaw = [];
         $indas = [];
+        $participantRows = [];
         $paymentRows = [];
+        $isInOffice = (bool) $survey->is_in_office;
 
         $pRowIndex = 0;
+        $payRowIndex = 0;
         foreach ($survey->surveyUsers as $su) {
             $user = $su->user;
             $sipetra = $user ? ($sipetraData[$user->id] ?? null) : null;
@@ -135,9 +139,12 @@ class PelatihanSpjDataBuilder
             $role = $su->role_pelatihan ?: 'PPL';
             $kelas = $su->kelas ?: 'Kelas A';
 
-            $transport = $su->transport_override ?? $survey->biaya_transport ?? 0;
-            $uangHarian = $su->uang_harian_override ?? $survey->biaya_uang_harian ?? 0;
-            $total = (int) $transport + ((int) $uangHarian * (int) $jumlahHari);
+            $isOrganik = $user ? $user->hasRole('Organik') : false;
+            $excludeFromPayment = $isInOffice && $isOrganik;
+
+            $transport = $excludeFromPayment ? 0 : ($su->transport_override ?? $survey->biaya_transport ?? 0);
+            $uangHarian = $excludeFromPayment ? 0 : ($su->uang_harian_override ?? $survey->biaya_uang_harian ?? 0);
+            $total = $excludeFromPayment ? 0 : ((int) $transport + ((int) $uangHarian * (int) $jumlahHari));
 
             $userSuratTugas = $user ? ($suratTugasByUser->get($user->id) ?? $suratTugas) : $suratTugas;
             $userStNomor = $userSuratTugas?->nomor_surat ?: $nomorSuratTugas;
@@ -148,11 +155,13 @@ class PelatihanSpjDataBuilder
             $jabatanProfile = $user?->profile?->jabatan;
 
             $pRowIndex++;
-            $paymentRow = [
+            $participantRow = [
                 'no' => $pRowIndex,
                 'user_id' => $user?->id,
                 'user' => $user,
                 'survey_user' => $su,
+                'is_organik' => $isOrganik,
+                'exclude_from_payment' => $excludeFromPayment,
                 'nama' => $nama,
                 'nama_tanpa_gelar' => OfficialSettingsSyncService::stripAcademicTitles($nama),
                 'nik' => $nik,
@@ -174,7 +183,14 @@ class PelatihanSpjDataBuilder
                 'role_pelatihan' => $role,
                 'kelas' => $kelas,
             ];
-            $paymentRows[] = $paymentRow;
+            $participantRows[] = $participantRow;
+
+            if (! $excludeFromPayment) {
+                $payRowIndex++;
+                $paymentRow = $participantRow;
+                $paymentRow['no'] = $payRowIndex;
+                $paymentRows[] = $paymentRow;
+            }
 
             // Participant item for class lists
             $classItem = [
@@ -276,6 +292,8 @@ class PelatihanSpjDataBuilder
             'attendance_classes' => $attendanceClasses,
             'indas' => $indas,
             'first_inda' => $firstInda,
+            'is_in_office' => $isInOffice,
+            'participant_rows' => $participantRows,
             'payment_rows' => $paymentRows,
             'grand_total' => $grandTotal,
             'terbilang' => $terbilang,

@@ -54,6 +54,17 @@ composer dev
 
 ## Changelog
 
+### 2026-12-02
+- **Opsi Pelatihan di Kantor (`is_in_office`) pada Modul Pelatihan (`PelatihanResource`, `PelatihanSpjDataBuilder`, SPJ Excel & PDF):**
+  - Menambahkan kolom & toggle **Pelatihan di Kantor BPS** (`is_in_office`) pada form create/edit dan aksi copy `PelatihanResource` beserta migrasi non-destructive `2026_12_02_113000_add_is_in_office_to_surveys_table`.
+  - Saat aktif, peserta ber-role `Organik` otomatis ditetapkan transport `Rp 0` dan uang harian `Rp 0` (`PelatihanSpjDataBuilder`), serta dikecualikan dari `Bukti Penerimaan Uang` (Excel & PDF), `Pernyataan Pengeluaran Riil`, dan `Surat Pernyataan Tidak Menggunakan Kendaraan Dinas`.
+  - Peserta `Organik` tetap tercatat pada `Daftar Hadir`, `Daftar Hadir INDA`, `Lampiran LPD`, dan `Tanda Terima ATK` (`LampiranLpdSheet`, `TandaTerimaAtkSheet`, `bundel_spj_pelatihan.blade.php`), sementara peserta `Mitra` tetap menerima hak transport/uang harian dan dokumen SPJ-nya secara penuh.
+- **Perbaikan Pencarian Bukti Dukung Harian & Telegram `#st` (`DailyActivityResource`, `DailyActivityTelegramHandler`):**
+  - Memperbaiki error SQL `Unknown column 'nomor_surat_tugas'` saat mencari di tabel Bukti Dukung Harian maupun lewat tag `#st...` di Telegram dengan mengarahkan query ke kolom `nomor_surat` pada tabel `surat_tugas`, serta mengaktifkan pencarian kolom uraian kegiatan (`final_content`, `raw_content`).
+- **Peningkatan Modal Wadah KIPAPP & Form Foto Bukti (`SharedWorkReport`, `shared-reports-modal.blade.php`, `DailyActivityResource`):**
+  - Memperbarui tampilan modal `Wadah KIPAPP 📁` dengan kartu daftar wadah ber-CSS terisolasi (termasuk dark mode), kolom pencarian cepat (nama wadah / `#hashtag` / tanggal), daftar tanggal kegiatan per wadah (`SharedWorkReport::getActivityDates()`), serta tombol **Salin Link** langsung 1-klik (dengan fallback HTTP LAN).
+  - Mengubah panel **Foto Dokumentasi & Bukti Visual** pada form create/edit `DailyActivityResource` menjadi `columnSpanFull()`.
+
 ### 2026-11-26
 - **Bundel SPJ 1 PDF per Kelas & Perapian Rekap Excel (`bundel_spj_pelatihan.blade.php`, `PelatihanSpjExport`, `PelatihanUndanganService`):**
   - Menambahkan aksi **Cetak Bundel SPJ Kelas (PDF)** di tabel dan halaman edit `PelatihanResource` yang menggabungkan Daftar Hadir, Daftar Hadir INDA, Bukti Penerimaan Uang, Lampiran LPD, Tanda Terima ATK, serta Pernyataan Pengeluaran Riil & Surat Pernyataan Tidak Menggunakan Kendaraan Dinas per individu dalam 1 file PDF utuh A4 Portrait per kelas (langsung PDF untuk 1 kelas, atau pilihan kelas tertentu / ZIP 1 PDF per kelas bila multi-kelas).

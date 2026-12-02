@@ -1,6 +1,7 @@
 @php
     $tdkRows = $paymentRows ?? [];
-    if (empty($tdkRows)) {
+    $allOrganikInOffice = empty($tdkRows) && ! empty($data['is_in_office']) && ! empty($data['participant_rows']);
+    if (empty($tdkRows) && ! $allOrganikInOffice) {
         $tdkRows = [[
             'nama_tanpa_gelar' => $data['penyelenggara']['name'] ?? '-',
             'nama' => $data['penyelenggara']['name'] ?? '-',
@@ -15,6 +16,15 @@
         ]];
     }
 @endphp
+
+@if ($allOrganikInOffice)
+    <div class="statement-page tdk-page {{ ! empty($isBundled) ? 'bundled-statement' : '' }}">
+        <div class="stmt-title-underline">SURAT PERNYATAAN</div>
+        <div class="stmt-paragraph-indent" style="text-align: center; margin-top: 24px;">
+            Tidak ada peserta yang menerima biaya transport lokal pada pelatihan ini karena kegiatan dilaksanakan di Kantor BPS dan seluruh peserta berstatus Pegawai Organik.
+        </div>
+    </div>
+@endif
 
 @foreach ($tdkRows as $row)
     @php

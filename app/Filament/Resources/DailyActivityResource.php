@@ -237,6 +237,7 @@ class DailyActivityResource extends Resource
 
                 Section::make('Foto Dokumentasi & Bukti Visual')
                     ->description('Unggah satu atau beberapa foto kegiatan sebagai bukti dukung.')
+                    ->columnSpanFull()
                     ->schema([
                         Repeater::make('attachments')
                             ->relationship('attachments')
@@ -482,7 +483,6 @@ class DailyActivityResource extends Resource
                     ->searchable(query: function (Builder $query, string $search): Builder {
                         return $query->whereHas('suratTugas', function ($q) use ($search) {
                             $q->where('nomor_surat', 'like', "%{$search}%")
-                              ->orWhere('nomor_surat_tugas', 'like', "%{$search}%")
                               ->orWhere('keperluan', 'like', "%{$search}%");
                         });
                     })
@@ -564,6 +564,7 @@ class DailyActivityResource extends Resource
 
                 TextColumn::make('final_content')
                     ->label('Uraian Narasi Kegiatan')
+                    ->searchable(['final_content', 'raw_content'])
                     ->limit(70)
                     ->wrap()
                     ->tooltip(fn (DailyActivity $record) => $record->final_content)

@@ -176,6 +176,9 @@
     $atkItems = $data['atk_items'] ?? ['Totebag', 'Pulpen', 'Pensil 2B', 'Penghapus', 'Rautan', 'Blocknote'];
     $atkDesc = is_array($atkItems) ? implode(', ', $atkItems) : (string) $atkItems;
     $tahunAnggaran = ! empty($data['start_date']) ? $data['start_date']->format('Y') : date('Y');
+    $classParticipantRows = $classParticipantRows ?? $classPaymentRows;
+    $hasPaymentRows = ! empty($classPaymentRows);
+    $skipEmptyPaymentSections = ! $hasPaymentRows && ! empty($data['is_in_office']);
 @endphp
 
     {{-- 1. DAFTAR HADIR PESERTA --}}
@@ -344,6 +347,7 @@
     </div>
 
     {{-- 3. BUKTI PENERIMAAN UANG TRANSPORT DAN UANG HARIAN --}}
+    @if (! $skipEmptyPaymentSections)
     <div class="section-page">
         <div class="doc-title">Daftar Bukti Penerimaan Uang Transport dan Uang Harian</div>
         <div class="doc-subtitle">{{ $survey->name ?? 'Pelatihan' }} — {{ $kelasNama }} (TA {{ $tahunAnggaran }})</div>
@@ -438,6 +442,7 @@
             </tr>
         </table>
     </div>
+    @endif
 
     {{-- 4. LAMPIRAN LPD --}}
     <div class="section-page">
@@ -466,7 +471,7 @@
                 </tr>
             </thead>
             <tbody>
-                @forelse ($classPaymentRows as $i => $row)
+                @forelse ($classParticipantRows as $i => $row)
                     @php $num = $i + 1; @endphp
                     <tr>
                         <td class="text-center" style="height: 22px;">{{ $num }}</td>
@@ -533,7 +538,7 @@
                     </tr>
                 </thead>
                 <tbody>
-                    @forelse ($classPaymentRows as $i => $row)
+                    @forelse ($classParticipantRows as $i => $row)
                         @php $num = $i + 1; @endphp
                         <tr>
                             <td class="text-center" style="height: 22px;">{{ $num }}</td>
@@ -567,21 +572,23 @@
     @endif
 
     {{-- 6. PERNYATAAN PENGELUARAN RIIL (PER INDIVIDU DALAM KELAS INI) --}}
-    @include('pdf.partials.pernyataan_riil_pages', [
-        'paymentRows' => $classPaymentRows,
-        'survey' => $survey,
-        'data' => $data,
-        'tanggalAkhir' => $tanggalAkhir,
-        'isBundled' => true,
-    ])
+    @if (! $skipEmptyPaymentSections)
+        @include('pdf.partials.pernyataan_riil_pages', [
+            'paymentRows' => $classPaymentRows,
+            'survey' => $survey,
+            'data' => $data,
+            'tanggalAkhir' => $tanggalAkhir,
+            'isBundled' => true,
+        ])
 
-    {{-- 7. SURAT PERNYATAAN TIDAK MENGGUNAKAN KENDARAAN DINAS (PER INDIVIDU DALAM KELAS INI) --}}
-    @include('pdf.partials.pernyataan_tidak_kendaraan_pages', [
-        'paymentRows' => $classPaymentRows,
-        'survey' => $survey,
-        'data' => $data,
-        'tanggalAkhir' => $tanggalAkhir,
-        'isBundled' => true,
-    ])
+        {{-- 7. SURAT PERNYATAAN TIDAK MENGGUNAKAN KENDARAAN DINAS (PER INDIVIDU DALAM KELAS INI) --}}
+        @include('pdf.partials.pernyataan_tidak_kendaraan_pages', [
+            'paymentRows' => $classPaymentRows,
+            'survey' => $survey,
+            'data' => $data,
+            'tanggalAkhir' => $tanggalAkhir,
+            'isBundled' => true,
+        ])
+    @endif
 </body>
 </html>

@@ -1377,7 +1377,7 @@ class DailyActivityTelegramHandler
             return SuratTugas::where('user_id', $user->id)
                 ->where(function ($q) use ($stNumber) {
                     $q->where('id', $stNumber)
-                      ->orWhere('nomor_surat_tugas', 'like', "%{$stNumber}%");
+                      ->orWhere('nomor_surat', 'like', "%{$stNumber}%");
                 })
                 ->where('status', '!=', 'rejected')
                 ->first();

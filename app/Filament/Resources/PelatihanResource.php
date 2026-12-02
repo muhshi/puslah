@@ -93,6 +93,11 @@ class PelatihanResource extends Resource
                             ->default('Semarang')
                             ->required()
                             ->maxLength(100),
+                        Toggle::make('is_in_office')
+                            ->label('Pelatihan di Kantor BPS')
+                            ->helperText('Jika diaktifkan, pegawai Organik tidak mendapatkan transport & uang harian (tidak masuk Bukti Penerimaan Uang, Pernyataan Riil, & Pernyataan Tidak Kendaraan Dinas), namun tetap mendapat Daftar Hadir & ATK.')
+                            ->default(false)
+                            ->columnSpanFull(),
                         Toggle::make('is_active')
                             ->label('Status Aktif')
                             ->default(true)
@@ -180,7 +185,8 @@ class PelatihanResource extends Resource
                     ->label('Nama Pelatihan'),
                 TextColumn::make('lokasi')
                     ->searchable()
-                    ->label('Tempat / Lokasi'),
+                    ->label('Tempat / Lokasi')
+                    ->description(fn (Survey $record): ?string => $record->is_in_office ? 'Di Kantor BPS (Organik tanpa transport & UH)' : null),
                 TextColumn::make('kota_kegiatan')
                     ->label('Kota'),
                 TextColumn::make('start_date')
@@ -324,6 +330,10 @@ class PelatihanResource extends Resource
                         TextInput::make('kota_kegiatan')
                             ->label('Kota')
                             ->default(fn (Survey $record) => $record->kota_kegiatan),
+                        Toggle::make('is_in_office')
+                            ->label('Pelatihan di Kantor BPS')
+                            ->default(fn (Survey $record) => (bool) $record->is_in_office)
+                            ->columnSpanFull(),
                         Toggle::make('is_active')
                             ->label('Aktif')
                             ->default(fn (Survey $record) => $record->is_active),

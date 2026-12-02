@@ -209,6 +209,11 @@ class PelatihanUndanganService
 
         $kelasLabel = filled($kelas) ? trim($kelas) : ($this->getAvailableClasses($survey)[0] ?? 'Kelas A');
 
+        $classParticipantRows = array_values(array_filter(
+            $data['participant_rows'] ?? $data['payment_rows'] ?? [],
+            fn (array $row): bool => $kelas === null || strcasecmp((string) ($row['kelas'] ?? 'Kelas A'), $kelasLabel) === 0
+        ));
+
         $classPaymentRows = array_values(array_filter(
             $data['payment_rows'] ?? [],
             fn (array $row): bool => $kelas === null || strcasecmp((string) ($row['kelas'] ?? 'Kelas A'), $kelasLabel) === 0
@@ -217,7 +222,7 @@ class PelatihanUndanganService
         $attendanceGroup = collect($data['attendance_classes'] ?? [])
             ->first(fn (array $group): bool => strcasecmp((string) ($group['kelas_nama'] ?? ''), $kelasLabel) === 0);
 
-        $classAttendanceRows = $attendanceGroup['rows'] ?? $classPaymentRows;
+        $classAttendanceRows = $attendanceGroup['rows'] ?? $classParticipantRows;
 
         $classGrandTotal = (int) array_sum(array_column($classPaymentRows, 'total'));
         $classTerbilang = SppdService::terbilang($classGrandTotal).' rupiah';
@@ -227,6 +232,7 @@ class PelatihanUndanganService
             'data' => $data,
             'kelasNama' => $kelasLabel,
             'classAttendanceRows' => $classAttendanceRows,
+            'classParticipantRows' => $classParticipantRows,
             'classPaymentRows' => $classPaymentRows,
             'classGrandTotal' => $classGrandTotal,
             'classTerbilang' => $classTerbilang,

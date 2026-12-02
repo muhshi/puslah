@@ -64,7 +64,7 @@ class LampiranLpdSheet implements WithEvents, WithTitle
 
                 // 3. Table Rows
                 $rowIdx = $subRow + 1;
-                $paymentRows = $this->data['payment_rows'];
+                $paymentRows = $this->data['participant_rows'] ?? $this->data['payment_rows'];
 
                 foreach ($paymentRows as $i => $row) {
                     $num = $i + 1;

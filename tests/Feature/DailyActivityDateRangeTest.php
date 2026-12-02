@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Filament\Resources\DailyActivityResource\Pages\CreateDailyActivity;
 use App\Models\DailyActivity;
 use App\Models\SharedWorkReport;
+use App\Models\SuratTugas;
 use App\Models\User;
 use App\Telegram\Handlers\DailyActivityTelegramHandler;
 use Carbon\Carbon;
@@ -228,5 +229,126 @@ class DailyActivityDateRangeTest extends TestCase
         $this->assertEquals($actNew->id, $records->values()[0]->id, 'Tanggal terbaru harus di posisi paling atas');
         $this->assertEquals($actMid->id, $records->values()[1]->id, 'Tanggal pertengahan di posisi kedua');
         $this->assertEquals($actOld->id, $records->values()[2]->id, 'Tanggal terlama di posisi paling bawah');
+    }
+
+    public function test_table_search_queries_surat_tugas_and_content_without_column_error(): void
+    {
+        $st = SuratTugas::create([
+            'user_id' => $this->user->id,
+            'nomor_surat' => 'B-999/33210/KP.650/2026',
+            'jabatan' => 'Statistisi',
+            'keperluan' => 'Supervisi Lapangan Wilkerstat',
+            'tanggal' => '2026-10-15',
+            'signer_name' => 'Kepala BPS',
+            'signer_nip' => '197501012000011001',
+            'signer_title' => 'Kepala',
+            'signer_city' => 'Demak',
+            'status' => 'approved',
+        ]);
+
+        DailyActivity::create([
+            'user_id' => $this->user->id,
+            'surat_tugas_id' => $st->id,
+            'activity_date' => '2026-10-15',
+            'raw_content' => 'Supervisi blok sensus',
+            'final_content' => 'Melakukan supervisi blok sensus di Kecamatan Sayung',
+            'status' => 'submitted',
+            'source' => 'web',
+        ]);
+
+        DailyActivity::create([
+            'user_id' => $this->user->id,
+            'activity_date' => '2026-10-16',
+            'raw_content' => 'Rapat evaluasi rutin',
+            'final_content' => 'Mengikuti rapat evaluasi rutin mingguan',
+            'status' => 'submitted',
+            'source' => 'web',
+        ]);
+
+        Livewire::test(\App\Filament\Resources\DailyActivityResource\Pages\ListDailyActivities::class)
+            ->searchTable('B-999/33210')
+            ->assertSuccessful()
+            ->assertSee('Melakukan supervisi blok sensus')
+            ->assertDontSee('Mengikuti rapat evaluasi rutin')
+            ->searchTable('rapat evaluasi')
+            ->assertSuccessful()
+            ->assertSee('Mengikuti rapat evaluasi rutin')
+            ->assertDontSee('Melakukan supervisi blok sensus');
+    }
+
+    public function test_shared_work_report_modal_displays_activity_dates_and_copy_button_and_isolates_telegram_hashtags(): void
+    {
+        $otherUser = User::factory()->create([
+            'email' => 'zaen@bpsdemak.com',
+            'name' => 'Pak Zaen',
+        ]);
+
+        $myWadah = SharedWorkReport::create([
+            'user_id' => $this->user->id,
+            'title' => 'Pengolahan Peta Wilkerstat',
+            'tag_slug' => 'wilkerstat',
+            'is_active' => true,
+        ]);
+
+        $otherWadah = SharedWorkReport::create([
+            'user_id' => $otherUser->id,
+            'title' => 'Wilkerstat Pak Zaen',
+            'tag_slug' => 'wilkerstat',
+            'is_active' => true,
+        ]);
+
+        $act1 = DailyActivity::create([
+            'user_id' => $this->user->id,
+            'activity_date' => '2026-10-12',
+            'raw_content' => 'Pemutakhiran peta blok sensus',
+            'final_content' => 'Pemutakhiran peta blok sensus',
+            'status' => 'submitted',
+            'source' => 'web',
+        ]);
+        $act2 = DailyActivity::create([
+            'user_id' => $this->user->id,
+            'activity_date' => '2026-10-15',
+            'raw_content' => 'Validasi peta desa',
+            'final_content' => 'Validasi peta desa',
+            'status' => 'submitted',
+            'source' => 'web',
+        ]);
+        $act1->sharedWorkReports()->attach($myWadah->id);
+        $act2->sharedWorkReports()->attach($myWadah->id);
+
+        // Verify unique chronological dates helper
+        $dates = $myWadah->getActivityDates()->map(fn ($d) => $d->toDateString())->all();
+        $this->assertSame(['2026-10-12', '2026-10-15'], $dates);
+
+        // Verify modal view renders title, dates, and direct copy link button, without leaking otherUser's wadah
+        $html = view('filament.pages.shared-reports-modal')->render();
+        $this->assertStringContainsString('Pengolahan Peta Wilkerstat', $html);
+        $this->assertStringContainsString('12 Okt', $html);
+        $this->assertStringContainsString('15 Okt', $html);
+        $this->assertStringContainsString('Salin Link', $html);
+        $this->assertStringNotContainsString('Wilkerstat Pak Zaen', $html);
+
+        // Verify Telegram hashtag resolution is strictly scoped per user
+        $handler = app(DailyActivityTelegramHandler::class);
+        $method = new \ReflectionMethod($handler, 'resolveSharedWorkReports');
+        $resolvedForOther = $method->invoke($handler, $otherUser, 'Kirim laporan #wilkerstat hari ini');
+        $this->assertCount(1, $resolvedForOther);
+        $this->assertSame($otherWadah->id, $resolvedForOther->first()->id);
+        $this->assertNotSame($myWadah->id, $resolvedForOther->first()->id);
+    }
+
+    public function test_daily_activity_form_foto_section_is_column_span_full(): void
+    {
+        $component = Livewire::test(\App\Filament\Resources\DailyActivityResource\Pages\CreateDailyActivity::class)
+            ->assertSuccessful();
+
+        $form = $component->instance()->getSchema('form');
+        $sections = collect($form->getFlatComponents(withHidden: true));
+        $fotoSection = $sections->first(
+            fn ($c) => $c instanceof \Filament\Schemas\Components\Section && $c->getHeading() === 'Foto Dokumentasi & Bukti Visual'
+        );
+
+        $this->assertNotNull($fotoSection);
+        $this->assertSame('full', $fotoSection->getColumnSpan('default'));
     }
 }
