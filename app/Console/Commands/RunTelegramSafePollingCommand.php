@@ -4,8 +4,10 @@ namespace App\Console\Commands;
 
 use App\Telegram\SafePolling;
 use Illuminate\Console\Command;
+use Illuminate\Support\Facades\Log;
 use SergiX44\Nutgram\Nutgram;
 use SergiX44\Nutgram\RunningMode\SingleUpdate;
+use Throwable;
 
 class RunTelegramSafePollingCommand extends Command
 {
@@ -33,6 +35,12 @@ class RunTelegramSafePollingCommand extends Command
         if ($this->option('once')) {
             $bot->setRunningMode(SingleUpdate::class);
         } else {
+            try {
+                $bot->registerMyCommands();
+            } catch (Throwable $e) {
+                Log::warning('Gagal register Telegram bot commands: ' . $e->getMessage());
+            }
+
             $bot->setRunningMode(new SafePolling());
         }
 

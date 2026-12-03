@@ -16,6 +16,7 @@ use App\Models\TelegramUpdate;
 use App\Models\User;
 use App\Services\DailyActivityAiService;
 use App\Services\ImageExifExtractorService;
+use App\Services\TelegramWadahService;
 use Carbon\Carbon;
 use Carbon\CarbonPeriod;
 use Illuminate\Support\Facades\Cache;
@@ -202,10 +203,132 @@ class DailyActivityTelegramHandler
             $message .= "\n💡 _Kirim foto dokumentasi atau ketik laporan dengan menyebut tanggalnya (misal: \"tgl " . $missingDays[0]->format('d/m') . ": kegiatan...\") untuk melengkapi backdate!_";
         }
 
+        $monthlySummary = $this->wadahService()->buildMonthlyWadahSummary($user, $today);
+        $wadahCount = count($monthlySummary['wadahs']);
+        $message .= "\n\n📁 *Wadah KIPAPP Bulan Ini:* {$wadahCount} wadah aktif";
+        if ($monthlySummary['unassigned_count'] > 0) {
+            $message .= " (⚠️ {$monthlySummary['unassigned_count']} kegiatan belum masuk wadah — ketik /belum)";
+        }
+
+        $keyboard = InlineKeyboardMarkup::make()
+            ->addRow(
+                InlineKeyboardButton::make(
+                    text: '🗂️ Rincian Wadah & Link Bulan Ini',
+                    callback_data: 'wadah_kipapp_month:' . $today->format('Y-m')
+                )
+            );
+
         $bot->sendMessage(
             text: $message,
             chat_id: $bot->chatId(),
-            parse_mode: 'Markdown'
+            parse_mode: 'Markdown',
+            reply_markup: $keyboard
+        );
+    }
+
+    /**
+     * Handle command /wadah dan /wadah {args}
+     */
+    public function handleWadah(Nutgram $bot, ?string $args = null): void
+    {
+        $user = $this->getAuthenticatedUser($bot);
+        if (!$user) return;
+
+        $trimmed = trim((string) $args);
+        if ($trimmed !== '') {
+            $parsed = $this->wadahService()->parseCreateCommandArgs($trimmed);
+            if ($parsed['title'] === '') {
+                Cache::put("tg_wadah_create_state_{$user->id}", ['activity_id' => 0], now()->addMinutes(10));
+                $bot->sendMessage(
+                    text: "📝 *Buat Wadah KIPAPP Baru*\n\nKetik *Nama Butir Kegiatan KIPAPP* yang ingin dibuat (boleh tambahkan `#hashtag`, contoh: `Survei Ubinan #ubinan`).\n\nKetik `/batal` untuk membatalkan.",
+                    chat_id: $bot->chatId(),
+                    parse_mode: 'Markdown'
+                );
+                return;
+            }
+
+            $report = $this->wadahService()->createWadah($user, $parsed['title'], $parsed['tag']);
+            $this->sendWadahCreatedReply($bot, $report);
+            return;
+        }
+
+        $keyboard = InlineKeyboardMarkup::make()
+            ->addRow(
+                InlineKeyboardButton::make(
+                    text: '➕ Buat Wadah Baru',
+                    callback_data: 'wadah_new:0'
+                ),
+                InlineKeyboardButton::make(
+                    text: '🗂️ Rekap Bulan Ini',
+                    callback_data: 'wadah_kipapp_month:' . Carbon::today()->format('Y-m')
+                )
+            );
+
+        $bot->sendMessage(
+            text: $this->wadahService()->formatWadahListMessage($user),
+            chat_id: $bot->chatId(),
+            parse_mode: 'Markdown',
+            reply_markup: $keyboard
+        );
+    }
+
+    /**
+     * Handle command /kipapp dan /kipapp {monthArg}
+     */
+    public function handleKipapp(Nutgram $bot, ?string $monthArg = null): void
+    {
+        $user = $this->getAuthenticatedUser($bot);
+        if (!$user) return;
+
+        $month = $this->parseMonthArgument($monthArg);
+        $payload = $this->buildKipappMonthPayload($user, $month);
+
+        $bot->sendMessage(
+            text: $payload['text'],
+            chat_id: $bot->chatId(),
+            parse_mode: 'Markdown',
+            reply_markup: $payload['keyboard']
+        );
+    }
+
+    /**
+     * Handle command /belum: Daftar kegiatan belum masuk wadah
+     */
+    public function handleBelum(Nutgram $bot): void
+    {
+        $user = $this->getAuthenticatedUser($bot);
+        if (!$user) return;
+
+        $payload = $this->wadahService()->formatUnassignedMessage($user);
+
+        $bot->sendMessage(
+            text: $payload['text'],
+            chat_id: $bot->chatId(),
+            parse_mode: 'Markdown',
+            reply_markup: $payload['keyboard']
+        );
+    }
+
+    /**
+     * Handle command /batal: Batalkan state input interaktif
+     */
+    public function handleBatal(Nutgram $bot): void
+    {
+        $user = $this->getAuthenticatedUser($bot);
+        if (!$user) return;
+
+        if (Cache::has("tg_wadah_create_state_{$user->id}")) {
+            Cache::forget("tg_wadah_create_state_{$user->id}");
+            $bot->sendMessage(
+                text: "❌ Pembuatan wadah KIPAPP baru dibatalkan.",
+                chat_id: $bot->chatId()
+            );
+            return;
+        }
+
+        $bot->sendMessage(
+            text: "ℹ️ Tidak ada proses input yang sedang berjalan.",
+            chat_id: $bot->chatId()
         );
     }
 
@@ -215,20 +338,21 @@ class DailyActivityTelegramHandler
     public function handleHelp(Nutgram $bot): void
     {
         $text = "📖 *Panduan Penggunaan Bot Bukti Dukung Puslah*\n\n" .
-            "Bot ini bersifat *dua arah & interaktif* untuk membantu pencatatan kinerja harian Anda secara santai.\n\n" .
+            "Bot ini bersifat *dua arah & interaktif* untuk membantu pencatatan kinerja harian & pengelolaan Wadah KIPAPP langsung dari Telegram.\n\n" .
             "📌 *Cara Kerja Interaktif:*\n" .
-            "1️⃣ *Kirim Catatan Kegiatan:*\n" .
-            "Ketik kalimat santai tentang apa yang Anda kerjakan hari ini. Contoh:\n" .
-            "_\"Validasi peta blok sensus kec. Karangawen, matching duplikat poligon\"_\n" .
-            "👉 *Gemini AI langsung membalas* dengan narasi kedinasan resmi yang rapi dan menyimpannya ke server.\n\n" .
-            "2️⃣ *Kirim Foto Dokumentasi:*\n" .
-            "Kirim foto kegiatan lapangan atau layar kerja. Bot akan membalas dengan konfirmasi lampiran, jam jepret, dan koordinat lokasi.\n\n" .
+            "1️⃣ *Kirim Catatan / Foto / Dokumen / Voice Note:*\n" .
+            "Sertakan `#hashtag` wadah (misal: `#wilkerstat`) agar otomatis masuk ke wadah.\n" .
+            "Jika lupa `#hashtag`, cukup *tap tombol wadah* di bawah balasan bot atau *Reply* pesan bot dengan `#hashtag`!\n\n" .
             "📌 *Perintah Cepat:*\n" .
             "• `/today` - Lihat rekap seluruh kegiatan Anda hari ini\n" .
             "• `/rekap` - Lihat capaian hari kerja dan tanggal kosong bulan ini\n" .
+            "• `/wadah` - Lihat daftar wadah + link siap copas, atau `/wadah baru Nama #tag`\n" .
+            "• `/kipapp` - Tarik laporan wadah bulanan (tanggal & link siap copas)\n" .
+            "• `/belum` - Alokasikan kegiatan yang belum masuk wadah\n" .
             "• `/stempel` - Atur stempel foto (matikan jika kamera HP sudah ber-watermark)\n" .
+            "• `/batal` - Batalkan mode input interaktif\n" .
             "• `/help` - Buka panduan ini\n\n" .
-            "🏛️ _Akses web Puslah untuk mengunduh rekap Word atau menyalin ke Laporan Perjalanan Dinas (LPD)._";
+            "🏛️ _Akses web Puslah untuk mengunduh rekap Word/PDF atau menyalin ke Laporan Perjalanan Dinas (LPD)._";
 
         $bot->sendMessage(
             text: $text,
@@ -347,6 +471,18 @@ class DailyActivityTelegramHandler
             return;
         }
 
+        // 1. Cek jika user sedang dalam mode interaktif buat wadah baru
+        if ($this->handlePendingWadahCreateInput($bot, $user, $rawText)) {
+            return;
+        }
+
+        // 2. Cek jika user me-reply pesan bot hanya dengan #hashtag untuk menautkan wadah ke kegiatan asal
+        $replyToMsgId = $bot->message()->reply_to_message?->message_id ?? null;
+        if ($replyToMsgId && $this->isHashtagOnlyReply($rawText)) {
+            $this->handleReplyHashtagAssignment($bot, $user, (int) $replyToMsgId, $rawText);
+            return;
+        }
+
         // Parse tanggal kegiatan cerdas (hari ini atau backdate lampau)
         $activityDate = $this->resolveActivityDate($rawText);
 
@@ -447,7 +583,7 @@ class DailyActivityTelegramHandler
                 $totalAtt = $candidate->attachments()->count();
                 $dateBadge = "\n📅 *Tanggal Kegiatan:* " . $candidate->activity_date->translatedFormat('l, d F Y') . (!$candidate->activity_date->isToday() ? " _(Backdate)_" : "");
 
-                $bot->sendMessage(
+                $sent = $bot->sendMessage(
                     text: "📝 *Catatan Berhasil Ditambahkan ke Bukti Dukung!* 🚀\n\n" .
                     "📝 *Catatan:* \"{$rawText}\"\n" .
                     "✨ *Narasi AI:* \"{$formalContent}\"\n" .
@@ -455,8 +591,10 @@ class DailyActivityTelegramHandler
                     $dateBadge . "\n\n" .
                     "✅ _Kegiatan diperbarui otomatis di Puslah._",
                     chat_id: $bot->chatId(),
-                    parse_mode: 'Markdown'
+                    parse_mode: 'Markdown',
+                    reply_markup: $this->buildActivityReplyMarkup($user, $candidate)
                 );
+                $this->rememberBotActivityMessage($bot->chatId(), $sent, $candidate->id);
                 return;
             }
         }
@@ -498,7 +636,7 @@ class DailyActivityTelegramHandler
             $kipappInfo = "\n📁 *Wadah KIPAPP:* {$wadahNames}";
         }
 
-        $bot->sendMessage(
+        $sent = $bot->sendMessage(
             text: "✅ *Kegiatan Berhasil Dicatat & Dipoles AI!*\n\n" .
             $dateNotice . "\n\n" .
             "📝 *Catatan Kasar:*\n_{$rawText}_\n\n" .
@@ -506,8 +644,10 @@ class DailyActivityTelegramHandler
             $stInfo . $kipappInfo . "\n\n" .
             "💡 _Kirim foto/dokumen jika ada. Laporan Anda sudah tersimpan otomatis di Puslah!_",
             chat_id: $bot->chatId(),
-            parse_mode: 'Markdown'
+            parse_mode: 'Markdown',
+            reply_markup: $this->buildActivityReplyMarkup($user, $activity)
         );
+        $this->rememberBotActivityMessage($bot->chatId(), $sent, $activity->id);
     }
 
     /**
@@ -847,13 +987,17 @@ class DailyActivityTelegramHandler
                 $stampBadge . "\n\n" .
                 "✅ _Tersimpan otomatis di bukti dukung Puslah._";
 
+            $replyMarkup = $this->buildActivityReplyMarkup($user, $activity);
+
             if (empty($mediaGroupId)) {
                 // Single photo: kirim konfirmasi langsung
-                $bot->sendMessage(
+                $sent = $bot->sendMessage(
                     text: $responseMsgText,
                     chat_id: $bot->chatId(),
-                    parse_mode: 'Markdown'
+                    parse_mode: 'Markdown',
+                    reply_markup: $replyMarkup
                 );
+                $this->rememberBotActivityMessage($bot->chatId(), $sent, $activity->id);
             } else {
                 // Album (Media Group): Coba edit pesan sebelumnya agar update real-time
                 $botMsgId = $existingUpdate?->payload['response_message_id'] ?? null;
@@ -865,8 +1009,10 @@ class DailyActivityTelegramHandler
                             text: $responseMsgText,
                             chat_id: $bot->chatId(),
                             message_id: (int) $botMsgId,
-                            parse_mode: 'Markdown'
+                            parse_mode: 'Markdown',
+                            reply_markup: $replyMarkup
                         );
+                        Cache::put("tg_msg_act_{$bot->chatId()}_{$botMsgId}", $activity->id, now()->addDays(7));
                         $edited = true;
                     } catch (Throwable $e) {
                         Log::info("Nutgram editMessageText album note: " . $e->getMessage());
@@ -878,8 +1024,10 @@ class DailyActivityTelegramHandler
                     $sent = $bot->sendMessage(
                         text: $responseMsgText,
                         chat_id: $bot->chatId(),
-                        parse_mode: 'Markdown'
+                        parse_mode: 'Markdown',
+                        reply_markup: $replyMarkup
                     );
+                    $this->rememberBotActivityMessage($bot->chatId(), $sent, $activity->id);
                     if ($sent && $existingUpdate) {
                         $payload = $existingUpdate->payload ?? [];
                         $payload['response_message_id'] = $sent->message_id;
@@ -890,8 +1038,10 @@ class DailyActivityTelegramHandler
                     $sent = $bot->sendMessage(
                         text: $responseMsgText,
                         chat_id: $bot->chatId(),
-                        parse_mode: 'Markdown'
+                        parse_mode: 'Markdown',
+                        reply_markup: $replyMarkup
                     );
+                    $this->rememberBotActivityMessage($bot->chatId(), $sent, $activity->id);
                     if ($sent && $existingUpdate) {
                         $payload = $existingUpdate->payload ?? [];
                         $payload['response_message_id'] = $sent->message_id;
@@ -1169,11 +1319,13 @@ class DailyActivityTelegramHandler
                 $kipappBadge . "\n\n" .
                 "✅ _Tersimpan otomatis di bukti dukung Puslah._";
 
-            $bot->sendMessage(
+            $sent = $bot->sendMessage(
                 text: $responseMsgText,
                 chat_id: $bot->chatId(),
-                parse_mode: 'Markdown'
+                parse_mode: 'Markdown',
+                reply_markup: $this->buildActivityReplyMarkup($user, $activity)
             );
+            $this->rememberBotActivityMessage($bot->chatId(), $sent, $activity->id);
 
         } finally {
             if ($albumLock) {
@@ -1281,7 +1433,7 @@ class DailyActivityTelegramHandler
                 $kipappInfo = "\n📁 *Wadah KIPAPP:* {$wadahNames}";
             }
 
-            $bot->sendMessage(
+            $sent = $bot->sendMessage(
                 text: "🎙️ *Laporan Suara Berhasil Dicatat!*\n\n" .
                 $dateNotice . "\n\n" .
                 "🗣️ *Transkrip Ucapan:*\n_{$rawTranscript}_\n\n" .
@@ -1289,8 +1441,10 @@ class DailyActivityTelegramHandler
                 $stInfo . $kipappInfo . "\n\n" .
                 "✅ _Laporan kinerja harian Anda sudah otomatis tersimpan di Puslah!_",
                 chat_id: $bot->chatId(),
-                parse_mode: 'Markdown'
+                parse_mode: 'Markdown',
+                reply_markup: $this->buildActivityReplyMarkup($user, $activity)
             );
+            $this->rememberBotActivityMessage($bot->chatId(), $sent, $activity->id);
         } catch (Throwable $e) {
             Log::error("Voice processing error: " . $e->getMessage());
             $bot->sendMessage(
@@ -1352,6 +1506,389 @@ class DailyActivityTelegramHandler
                 chat_id: $bot->chatId()
             );
         }
+    }
+
+    /**
+     * Handle callback query tombol cepat pilih wadah untuk sebuah kegiatan (wadah_assign:{activityId}:{reportId})
+     */
+    public function handleWadahAssignCallback(Nutgram $bot, ?string $activityId = null, ?string $reportId = null): void
+    {
+        $user = $this->getAuthenticatedUser($bot);
+        if (!$user) return;
+
+        if ($activityId === null || $reportId === null) {
+            $data = $bot->callbackQuery()?->data ?? '';
+            if (preg_match('/^wadah_assign:(\d+):(\d+)$/', $data, $m)) {
+                $activityId = $m[1];
+                $reportId = $m[2];
+            }
+        }
+
+        $result = $this->wadahService()->assignWadahToActivity($user, (int) $activityId, (int) $reportId);
+        if (!$result) {
+            $bot->answerCallbackQuery(
+                text: 'Kegiatan atau wadah tidak ditemukan / bukan milik akun Anda.',
+                show_alert: true
+            );
+            return;
+        }
+
+        /** @var DailyActivity $activity */
+        $activity = $result['activity'];
+        /** @var SharedWorkReport $report */
+        $report = $result['report'];
+        $selectedIds = $activity->sharedWorkReports->pluck('id')->all();
+
+        $bot->answerCallbackQuery(text: "✅ Masuk ke wadah {$report->title}");
+
+        $cbMsg = $bot->callbackQuery()?->message;
+        if ($cbMsg && !empty($cbMsg->message_id)) {
+            $updatedKeyboard = $this->wadahService()->buildWadahQuickKeyboard($user, $activity->id, $selectedIds);
+            try {
+                $bot->editMessageReplyMarkup(
+                    chat_id: $bot->chatId(),
+                    message_id: (int) $cbMsg->message_id,
+                    reply_markup: $updatedKeyboard
+                );
+            } catch (Throwable $e) {
+                Log::info('Update keyboard wadah_assign skipped: ' . $e->getMessage());
+            }
+        }
+    }
+
+    /**
+     * Handle callback query tombol "➕ Buat Wadah Baru" (wadah_new:{activityId})
+     */
+    public function handleWadahNewCallback(Nutgram $bot, ?string $activityId = null): void
+    {
+        $user = $this->getAuthenticatedUser($bot);
+        if (!$user) return;
+
+        if ($activityId === null) {
+            $data = $bot->callbackQuery()?->data ?? '';
+            if (preg_match('/^wadah_new:(\d+)$/', $data, $m)) {
+                $activityId = $m[1];
+            }
+        }
+
+        $actId = (int) ($activityId ?? 0);
+        Cache::put("tg_wadah_create_state_{$user->id}", ['activity_id' => $actId], now()->addMinutes(10));
+
+        $bot->answerCallbackQuery(text: 'Ketik nama wadah baru Anda...');
+
+        $extra = $actId > 0
+            ? "\n\n_Setelah dibuat, kegiatan terkait akan otomatis dimasukkan ke wadah ini._"
+            : '';
+
+        $bot->sendMessage(
+            text: "➕ *Buat Wadah KIPAPP Baru*\n\n"
+                . "Silakan ketik *Nama Butir Kegiatan KIPAPP* yang ingin dibuat (boleh langsung sertakan `#hashtag`, contoh: `Pengolahan Data Sakernas #sakernas`)."
+                . $extra
+                . "\n\nKetik `/batal` untuk membatalkan.",
+            chat_id: $bot->chatId(),
+            parse_mode: 'Markdown'
+        );
+    }
+
+    /**
+     * Handle callback query pilih kegiatan dari /belum (wadah_pick_act:{activityId})
+     */
+    public function handleWadahPickActivityCallback(Nutgram $bot, ?string $activityId = null): void
+    {
+        $user = $this->getAuthenticatedUser($bot);
+        if (!$user) return;
+
+        if ($activityId === null) {
+            $data = $bot->callbackQuery()?->data ?? '';
+            if (preg_match('/^wadah_pick_act:(\d+)$/', $data, $m)) {
+                $activityId = $m[1];
+            }
+        }
+
+        $activity = DailyActivity::query()
+            ->where('id', (int) $activityId)
+            ->where('user_id', $user->id)
+            ->with('sharedWorkReports')
+            ->first();
+
+        if (!$activity) {
+            $bot->answerCallbackQuery(text: 'Kegiatan tidak ditemukan.', show_alert: true);
+            return;
+        }
+
+        $bot->answerCallbackQuery(text: 'Pilih wadah KIPAPP untuk kegiatan ini');
+
+        $tgl = $activity->activity_date ? Carbon::parse($activity->activity_date)->locale('id')->translatedFormat('l, d F Y') : '-';
+        $narasi = $this->wadahService()->escapeMarkdown(Str::limit($activity->final_content ?: $activity->raw_content, 180));
+        $selectedIds = $activity->sharedWorkReports->pluck('id')->all();
+
+        $bot->sendMessage(
+            text: "📁 *Pilih Wadah KIPAPP*\n\n"
+                . "📅 *Tanggal:* {$tgl}\n"
+                . "📝 *Kegiatan:* {$narasi}\n\n"
+                . "_Tap tombol wadah di bawah untuk menautkannya:_",
+            chat_id: $bot->chatId(),
+            parse_mode: 'Markdown',
+            reply_markup: $this->wadahService()->buildWadahQuickKeyboard($user, $activity->id, $selectedIds)
+        );
+    }
+
+    /**
+     * Handle callback query navigasi bulan pada laporan /kipapp (wadah_kipapp_month:{ym})
+     */
+    public function handleKipappMonthCallback(Nutgram $bot, ?string $ym = null): void
+    {
+        $user = $this->getAuthenticatedUser($bot);
+        if (!$user) return;
+
+        if ($ym === null) {
+            $data = $bot->callbackQuery()?->data ?? '';
+            if (preg_match('/^wadah_kipapp_month:(.+)$/', $data, $m)) {
+                $ym = $m[1];
+            }
+        }
+
+        $month = $this->parseMonthArgument($ym);
+        $payload = $this->buildKipappMonthPayload($user, $month);
+
+        $bot->answerCallbackQuery(text: 'Menampilkan ' . $month->translatedFormat('F Y'));
+
+        $cbMsg = $bot->callbackQuery()?->message;
+        if ($cbMsg && !empty($cbMsg->message_id)) {
+            try {
+                $bot->editMessageText(
+                    text: $payload['text'],
+                    chat_id: $bot->chatId(),
+                    message_id: (int) $cbMsg->message_id,
+                    parse_mode: 'Markdown',
+                    reply_markup: $payload['keyboard']
+                );
+                return;
+            } catch (Throwable $e) {
+                Log::info('Edit message kipapp month skipped: ' . $e->getMessage());
+            }
+        }
+
+        $bot->sendMessage(
+            text: $payload['text'],
+            chat_id: $bot->chatId(),
+            parse_mode: 'Markdown',
+            reply_markup: $payload['keyboard']
+        );
+    }
+
+    protected function wadahService(): TelegramWadahService
+    {
+        return app(TelegramWadahService::class);
+    }
+
+    protected function rememberBotActivityMessage(int|string $chatId, mixed $sentMessage, int $activityId): void
+    {
+        if ($sentMessage && !empty($sentMessage->message_id)) {
+            Cache::put("tg_msg_act_{$chatId}_{$sentMessage->message_id}", $activityId, now()->addDays(7));
+        }
+    }
+
+    protected function buildActivityReplyMarkup(User $user, DailyActivity $activity): ?InlineKeyboardMarkup
+    {
+        $hasWadah = $activity->sharedWorkReports()->exists() || !empty($activity->shared_work_report_id);
+        if ($hasWadah) {
+            return null;
+        }
+
+        return $this->wadahService()->buildWadahQuickKeyboard($user, $activity->id);
+    }
+
+    protected function isHashtagOnlyReply(string $text): bool
+    {
+        return (bool) preg_match('/^(#[a-zA-Z0-9_\-]+\s*)+$/', trim($text));
+    }
+
+    protected function handlePendingWadahCreateInput(Nutgram $bot, User $user, string $rawText): bool
+    {
+        $cacheKey = "tg_wadah_create_state_{$user->id}";
+        $state = Cache::get($cacheKey);
+        if (!is_array($state)) {
+            return false;
+        }
+
+        if (strtolower(trim($rawText)) === 'batal') {
+            Cache::forget($cacheKey);
+            $bot->sendMessage(
+                text: "❌ Pembuatan wadah KIPAPP baru dibatalkan.",
+                chat_id: $bot->chatId()
+            );
+            return true;
+        }
+
+        $parsed = $this->wadahService()->parseCreateCommandArgs($rawText);
+        if ($parsed['title'] === '') {
+            $bot->sendMessage(
+                text: "⚠️ Nama wadah tidak boleh kosong. Ketik nama wadah KIPAPP atau `/batal`.",
+                chat_id: $bot->chatId(),
+                parse_mode: 'Markdown'
+            );
+            return true;
+        }
+
+        $report = $this->wadahService()->createWadah($user, $parsed['title'], $parsed['tag']);
+        Cache::forget($cacheKey);
+
+        $linkedActivity = null;
+        $actId = (int) ($state['activity_id'] ?? 0);
+        if ($actId > 0) {
+            $linked = $this->wadahService()->assignWadahToActivity($user, $actId, $report->id);
+            $linkedActivity = $linked['activity'] ?? null;
+        }
+
+        $this->sendWadahCreatedReply($bot, $report, $linkedActivity);
+        return true;
+    }
+
+    protected function handleReplyHashtagAssignment(Nutgram $bot, User $user, int $replyToMsgId, string $rawText): void
+    {
+        $targetActivityId = Cache::get("tg_msg_act_{$bot->chatId()}_{$replyToMsgId}");
+        if (!$targetActivityId) {
+            $bot->sendMessage(
+                text: "⚠️ Pesan yang di-reply tidak tertaut ke catatan kegiatan.\n\nGunakan `/belum` untuk memilih kegiatan & wadahnya lewat tombol cepat.",
+                chat_id: $bot->chatId(),
+                parse_mode: 'Markdown'
+            );
+            return;
+        }
+
+        $reports = $this->resolveSharedWorkReports($user, $rawText);
+        if ($reports->isEmpty()) {
+            $bot->sendMessage(
+                text: "⚠️ Wadah dengan hashtag tersebut tidak ditemukan di akun Anda.\n\nKetik `/wadah` untuk melihat daftar hashtag Anda, atau `/wadah baru Nama Wadah #hashtag` untuk membuatnya.",
+                chat_id: $bot->chatId(),
+                parse_mode: 'Markdown'
+            );
+            return;
+        }
+
+        $updated = $this->wadahService()->attachHashtagsToActivity($user, (int) $targetActivityId, $reports);
+        if (!$updated) {
+            $bot->sendMessage(
+                text: "⚠️ Kegiatan tidak ditemukan atau bukan milik akun Anda.",
+                chat_id: $bot->chatId()
+            );
+            return;
+        }
+
+        $wadahNames = $reports->pluck('title')->map(fn ($t) => $this->wadahService()->escapeMarkdown($t))->implode(', ');
+        $tgl = $updated->activity_date ? $updated->activity_date->locale('id')->translatedFormat('l, d F Y') : '-';
+
+        $bot->sendMessage(
+            text: "✅ *Berhasil Ditambahkan ke Wadah KIPAPP!*\n\n"
+                . "📅 *Tanggal:* {$tgl}\n"
+                . "📁 *Wadah:* {$wadahNames}",
+            chat_id: $bot->chatId(),
+            parse_mode: 'Markdown'
+        );
+    }
+
+    protected function sendWadahCreatedReply(Nutgram $bot, SharedWorkReport $report, ?DailyActivity $linkedActivity = null): void
+    {
+        $url = route('shared-work-report.show', ['uuid' => $report->uuid]);
+        $title = $this->wadahService()->escapeMarkdown($report->title);
+        $tag = $this->wadahService()->escapeMarkdown($report->tag_slug ?: 'kegiatan');
+
+        $linkedLine = '';
+        if ($linkedActivity) {
+            $tgl = $linkedActivity->activity_date ? $linkedActivity->activity_date->locale('id')->translatedFormat('d M Y') : '-';
+            $linkedLine = "\n📎 *Kegiatan tertaut otomatis:* {$tgl}";
+        }
+
+        $bot->sendMessage(
+            text: "✅ *Wadah KIPAPP Baru Berhasil Dibuat!*\n\n"
+                . "📁 *Nama Wadah:* {$title}\n"
+                . "🏷️ *Hashtag Bot:* `#{$tag}`\n"
+                . "🔗 *Tautan Publik (Tap untuk Salin):*\n`{$url}`"
+                . $linkedLine . "\n\n"
+                . "💡 _Kirim kegiatan dengan `#{$tag}` atau gunakan tombol cepat untuk memasukkannya ke wadah ini._",
+            chat_id: $bot->chatId(),
+            parse_mode: 'Markdown'
+        );
+    }
+
+    /**
+     * @return array{text: string, keyboard: InlineKeyboardMarkup}
+     */
+    protected function buildKipappMonthPayload(User $user, Carbon $month): array
+    {
+        $text = $this->wadahService()->formatMonthlyWadahMessage($user, $month);
+        $prev = $month->copy()->subMonthNoOverflow();
+        $next = $month->copy()->addMonthNoOverflow();
+
+        $markup = InlineKeyboardMarkup::make()
+            ->addRow(
+                InlineKeyboardButton::make(
+                    text: '◀️ ' . $prev->translatedFormat('M Y'),
+                    callback_data: 'wadah_kipapp_month:' . $prev->format('Y-m')
+                ),
+                InlineKeyboardButton::make(
+                    text: $next->translatedFormat('M Y') . ' ▶️',
+                    callback_data: 'wadah_kipapp_month:' . $next->format('Y-m')
+                )
+            )
+            ->addRow(
+                InlineKeyboardButton::make(
+                    text: '➕ Buat Wadah Baru',
+                    callback_data: 'wadah_new:0'
+                )
+            );
+
+        return [
+            'text' => $text,
+            'keyboard' => $markup,
+        ];
+    }
+
+    public function parseMonthArgument(?string $arg): Carbon
+    {
+        $trimmed = trim((string) $arg);
+        $today = Carbon::today()->locale('id')->startOfMonth();
+        if ($trimmed === '') {
+            return $today;
+        }
+
+        if (preg_match('/^(\d{4})[-\/\s](\d{1,2})$/', $trimmed, $m)) {
+            $year = (int) $m[1];
+            $month = max(1, min(12, (int) $m[2]));
+            return Carbon::create($year, $month, 1)->locale('id')->startOfMonth();
+        }
+
+        if (preg_match('/^(\d{1,2})[-\/\s](\d{4})$/', $trimmed, $m)) {
+            $month = max(1, min(12, (int) $m[1]));
+            $year = (int) $m[2];
+            return Carbon::create($year, $month, 1)->locale('id')->startOfMonth();
+        }
+
+        $indoMonths = [
+            'jan' => 1, 'januari' => 1,
+            'feb' => 2, 'februari' => 2,
+            'mar' => 3, 'maret' => 3,
+            'apr' => 4, 'april' => 4,
+            'mei' => 5,
+            'jun' => 6, 'juni' => 6,
+            'jul' => 7, 'juli' => 7,
+            'agu' => 8, 'ags' => 8, 'agustus' => 8,
+            'sep' => 9, 'sept' => 9, 'september' => 9,
+            'okt' => 10, 'oktober' => 10,
+            'nov' => 11, 'november' => 11,
+            'des' => 12, 'desember' => 12,
+        ];
+
+        $lower = strtolower($trimmed);
+        foreach ($indoMonths as $name => $num) {
+            if (str_contains($lower, $name)) {
+                $year = preg_match('/\b(20\d{2})\b/', $lower, $ym) ? (int) $ym[1] : (int) $today->year;
+                return Carbon::create($year, $num, 1)->locale('id')->startOfMonth();
+            }
+        }
+
+        return $today;
     }
 
     /**

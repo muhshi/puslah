@@ -54,6 +54,12 @@ composer dev
 
 ## Changelog
 
+### 2026-12-03
+- **Remote Penuh Wadah KIPAPP & Laporan Bulanan via Bot Telegram (`TelegramWadahService`, `DailyActivityTelegramHandler`, `routes/telegram.php`, `SendMonthlyActivitySummaryCommand`):**
+  - **Alokasi Wadah 1-Klik Saat Lupa Hashtag & Mode Reply:** Pesan balasan bot untuk teks, foto/album, dokumen, maupun voice note yang belum ber-wadah kini menyertakan tombol inline pilih wadah (`wadah_assign:{activityId}:{reportId}`) dan `➕ Buat Wadah Baru` (`wadah_new:{activityId}`), serta mendukung *reply* pesan konfirmasi bot dengan `#hashtag` untuk menautkan wadah ke kegiatan asal tanpa membuat entri ganda.
+  - **Perintah `/wadah`, `/belum`, & `/batal`:** Pengguna dapat melihat daftar wadah + tautan publik siap salin, membuat wadah langsung via `/wadah baru Nama Wadah #hashtag` atau alur interaktif 2 langkah, dan mengalokasikan kegiatan lama yang belum ber-wadah melalui `/belum` (`wadah_pick_act:*`).
+  - **Laporan Bulanan per Wadah (`/kipapp`) & Rekap Otomatis:** Menambahkan perintah `/kipapp` (mendukung argumen bulan seperti `/kipapp 11-2026` serta tombol navigasi antar-bulan `wadah_kipapp_month:*`) yang menampilkan daftar wadah aktif di bulan terkait, tanggal-tanggal kegiatan, tautan publik siap copas, dan jumlah kegiatan yang belum masuk wadah — terintegrasi pula ke `/rekap`, `/help`, `RunTelegramSafePollingCommand` (`registerMyCommands`), dan `SendMonthlyActivitySummaryCommand`.
+
 ### 2026-12-02
 - **Opsi Pelatihan di Kantor (`is_in_office`) pada Modul Pelatihan (`PelatihanResource`, `PelatihanSpjDataBuilder`, SPJ Excel & PDF):**
   - Menambahkan kolom & toggle **Pelatihan di Kantor BPS** (`is_in_office`) pada form create/edit dan aksi copy `PelatihanResource` beserta migrasi non-destructive `2026_12_02_113000_add_is_in_office_to_surveys_table`.
