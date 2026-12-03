@@ -55,6 +55,8 @@ composer dev
 ## Changelog
 
 ### 2026-12-03
+- **Penyesuaian Branding DINAMIT & Tautan Langsung Bukti Dukung Harian di Bot Telegram (`DailyActivityTelegramHandler`, `ListDailyActivities`, `routes/telegram.php`):**
+  - Mengganti seluruh teks pesan bot Telegram dan tes koneksi dari *Puslah* / *halaman Profil* menjadi **DINAMIT** dengan arahan langsung ke menu **Bukti Dukung Harian**, dilengkapi tombol & URL langsung menuju `/admin/daily-activities`.
 - **Remote Penuh Wadah KIPAPP & Laporan Bulanan via Bot Telegram (`TelegramWadahService`, `DailyActivityTelegramHandler`, `routes/telegram.php`, `SendMonthlyActivitySummaryCommand`):**
   - **Alokasi Wadah 1-Klik Saat Lupa Hashtag & Mode Reply:** Pesan balasan bot untuk teks, foto/album, dokumen, maupun voice note yang belum ber-wadah kini menyertakan tombol inline pilih wadah (`wadah_assign:{activityId}:{reportId}`) dan `➕ Buat Wadah Baru` (`wadah_new:{activityId}`), serta mendukung *reply* pesan konfirmasi bot dengan `#hashtag` untuk menautkan wadah ke kegiatan asal tanpa membuat entri ganda.
   - **Perintah `/wadah`, `/belum`, & `/batal`:** Pengguna dapat melihat daftar wadah + tautan publik siap salin, membuat wadah langsung via `/wadah baru Nama Wadah #hashtag` atau alur interaktif 2 langkah, dan mengalokasikan kegiatan lama yang belum ber-wadah melalui `/belum` (`wadah_pick_act:*`).

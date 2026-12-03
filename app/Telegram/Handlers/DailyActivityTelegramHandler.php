@@ -46,7 +46,7 @@ class DailyActivityTelegramHandler
 
                 $bot->sendMessage(
                     text: "🎉 *Akun Berhasil Terhubung!*\n\n" .
-                    "Halo *{$user->name}*, akun Puslah Anda telah berhasil dihubungkan dengan bot ini.\n\n" .
+                    "Halo *{$user->name}*, akun DINAMIT Anda telah berhasil dihubungkan dengan bot ini.\n\n" .
                     "Mulai sekarang, Anda bisa langsung mengirimkan:\n" .
                     "📸 *Foto dokumentasi kegiatan* (bisa satu atau banyak sekaligus/album).\n" .
                     "📝 *Catatan teks kegiatan* dengan gaya bahasa santai.\n\n" .
@@ -57,10 +57,12 @@ class DailyActivityTelegramHandler
                 return;
             }
 
+            $dailyActivitiesUrl = $this->getDailyActivitiesUrl();
             $bot->sendMessage(
-                text: "⚠️ *Tautan Tidak Valid*\nKode penghubung salah atau sudah digunakan. Silakan buka menu profil di Puslah untuk mendapatkan tautan baru.",
+                text: "⚠️ *Tautan Tidak Valid*\nKode penghubung salah atau sudah digunakan. Silakan buka menu *Bukti Dukung Harian* di DINAMIT lalu klik tombol *Hubungkan Telegram* untuk mendapatkan tautan baru:\n{$dailyActivitiesUrl}",
                 chat_id: $chatId,
-                parse_mode: 'Markdown'
+                parse_mode: 'Markdown',
+                reply_markup: $this->buildDinamitLinkKeyboard()
             );
             return;
         }
@@ -73,6 +75,9 @@ class DailyActivityTelegramHandler
                 "Bot siap menerima bukti dukung dan laporan pekerjaan Anda hari ini.\n\n" .
                 "📌 *Perintah Cepat:*\n" .
                 "/today - Lihat daftar kegiatan Anda hari ini\n" .
+                "/wadah - Kelola wadah KIPAPP & copas link\n" .
+                "/kipapp - Tarik laporan wadah bulanan\n" .
+                "/belum - Alokasikan kegiatan yang belum masuk wadah\n" .
                 "/help - Bantuan format pelaporan\n\n" .
                 "Silakan kirimkan foto kegiatan atau ketik apa yang sedang Anda kerjakan!",
                 chat_id: $chatId,
@@ -81,12 +86,15 @@ class DailyActivityTelegramHandler
             return;
         }
 
+        $dailyActivitiesUrl = $this->getDailyActivitiesUrl();
         $bot->sendMessage(
-            text: "Selamat datang di *Bot Bukti Dukung Puslah*! 🏛️\n\n" .
-            "Akun Telegram Anda belum terhubung dengan akun Puslah.\n" .
-            "Silakan login ke web Puslah, buka halaman Profil / Akun, lalu klik tombol *Hubungkan ke Telegram*.",
+            text: "Selamat datang di *Bot Bukti Dukung DINAMIT*! 🏛️\n\n" .
+            "Akun Telegram Anda belum terhubung dengan akun DINAMIT.\n" .
+            "Silakan login ke DINAMIT, buka menu *Bukti Dukung Harian*, lalu klik tombol *Hubungkan Telegram 📱*.\n\n" .
+            "🔗 *Buka langsung:* {$dailyActivitiesUrl}",
             chat_id: $chatId,
-            parse_mode: 'Markdown'
+            parse_mode: 'Markdown',
+            reply_markup: $this->buildDinamitLinkKeyboard()
         );
     }
 
@@ -125,7 +133,7 @@ class DailyActivityTelegramHandler
             $text .= "{$no}. *{$act->final_content}*{$fotoBadge}{$stBadge}\n\n";
         }
 
-        $text .= "_Buka web Puslah untuk mengedit, menambah surat tugas, atau mengunduh laporan format Word/PDF._";
+        $text .= "_Buka menu Bukti Dukung Harian DINAMIT ({$this->getDailyActivitiesUrl()}) untuk mengedit, menambah surat tugas, atau mengunduh laporan Word/PDF._";
 
         $bot->sendMessage(
             text: $text,
@@ -337,7 +345,7 @@ class DailyActivityTelegramHandler
      */
     public function handleHelp(Nutgram $bot): void
     {
-        $text = "📖 *Panduan Penggunaan Bot Bukti Dukung Puslah*\n\n" .
+        $text = "📖 *Panduan Penggunaan Bot Bukti Dukung DINAMIT*\n\n" .
             "Bot ini bersifat *dua arah & interaktif* untuk membantu pencatatan kinerja harian & pengelolaan Wadah KIPAPP langsung dari Telegram.\n\n" .
             "📌 *Cara Kerja Interaktif:*\n" .
             "1️⃣ *Kirim Catatan / Foto / Dokumen / Voice Note:*\n" .
@@ -352,7 +360,7 @@ class DailyActivityTelegramHandler
             "• `/stempel` - Atur stempel foto (matikan jika kamera HP sudah ber-watermark)\n" .
             "• `/batal` - Batalkan mode input interaktif\n" .
             "• `/help` - Buka panduan ini\n\n" .
-            "🏛️ _Akses web Puslah untuk mengunduh rekap Word/PDF atau menyalin ke Laporan Perjalanan Dinas (LPD)._";
+            "🏛️ _Akses Bukti Dukung Harian DINAMIT ({$this->getDailyActivitiesUrl()}) untuk mengunduh rekap Word/PDF atau menyalin ke Laporan Perjalanan Dinas (LPD)._";
 
         $bot->sendMessage(
             text: $text,
@@ -377,7 +385,7 @@ class DailyActivityTelegramHandler
 
             $bot->sendMessage(
                 text: "🔕 *Auto-Stempel Foto Dinonaktifkan!*\n\n" .
-                "Mulai sekarang, foto kegiatan yang Anda kirim ke bot *tidak akan dibakar stempel lagi* oleh sistem Puslah.\n\n" .
+                "Mulai sekarang, foto kegiatan yang Anda kirim ke bot *tidak akan dibakar stempel lagi* oleh sistem DINAMIT.\n\n" .
                 "✅ *Anti Dobel Watermark:* Sangat cocok untuk Anda yang kameranya sudah memiliki watermark bawaan ponsel (seperti iQOO, Xiaomi, Samsung, Vivo) atau aplikasi Open Camera agar *foto tetap bersih dan tidak timbul watermark bertumpuk*.\n\n" .
                 "💡 Ketik `/stempel on` kapan pun Anda ingin mengaktifkan stempel kembali.",
                 chat_id: $chatId,
@@ -555,7 +563,7 @@ class DailyActivityTelegramHandler
                 "✨ *Narasi AI:* \"{$formalContent}\"" .
                 $stBadge . $wadahBadge . "\n\n" .
                 "📅 *Tercatat untuk " . count($createdDates) . " hari kerja:*\n• {$listStr}\n\n" .
-                "✅ _Semua kegiatan berhasil dicatat di Puslah._",
+                "✅ _Semua kegiatan berhasil dicatat di DINAMIT._",
                 chat_id: $bot->chatId(),
                 parse_mode: 'Markdown'
             );
@@ -589,7 +597,7 @@ class DailyActivityTelegramHandler
                     "✨ *Narasi AI:* \"{$formalContent}\"\n" .
                     "🖼️ *Lampiran Terkait:* {$totalAtt} berkas" .
                     $dateBadge . "\n\n" .
-                    "✅ _Kegiatan diperbarui otomatis di Puslah._",
+                    "✅ _Kegiatan diperbarui otomatis di DINAMIT._",
                     chat_id: $bot->chatId(),
                     parse_mode: 'Markdown',
                     reply_markup: $this->buildActivityReplyMarkup($user, $candidate)
@@ -642,7 +650,7 @@ class DailyActivityTelegramHandler
             "📝 *Catatan Kasar:*\n_{$rawText}_\n\n" .
             "✨ *Narasi Laporan Formal (AI):*\n*\"{$formalContent}\"*" .
             $stInfo . $kipappInfo . "\n\n" .
-            "💡 _Kirim foto/dokumen jika ada. Laporan Anda sudah tersimpan otomatis di Puslah!_",
+            "💡 _Kirim foto/dokumen jika ada. Laporan Anda sudah tersimpan otomatis di DINAMIT!_",
             chat_id: $bot->chatId(),
             parse_mode: 'Markdown',
             reply_markup: $this->buildActivityReplyMarkup($user, $activity)
@@ -985,7 +993,7 @@ class DailyActivityTelegramHandler
                 $gpsBadge .
                 $timeBadge .
                 $stampBadge . "\n\n" .
-                "✅ _Tersimpan otomatis di bukti dukung Puslah._";
+                "✅ _Tersimpan otomatis di bukti dukung DINAMIT._";
 
             $replyMarkup = $this->buildActivityReplyMarkup($user, $activity);
 
@@ -1317,7 +1325,7 @@ class DailyActivityTelegramHandler
                 $dateBadge .
                 $stBadge .
                 $kipappBadge . "\n\n" .
-                "✅ _Tersimpan otomatis di bukti dukung Puslah._";
+                "✅ _Tersimpan otomatis di bukti dukung DINAMIT._";
 
             $sent = $bot->sendMessage(
                 text: $responseMsgText,
@@ -1439,7 +1447,7 @@ class DailyActivityTelegramHandler
                 "🗣️ *Transkrip Ucapan:*\n_{$rawTranscript}_\n\n" .
                 "✨ *Narasi Laporan Formal (AI):*\n*\"{$formalContent}\"*" .
                 $stInfo . $kipappInfo . "\n\n" .
-                "✅ _Laporan kinerja harian Anda sudah otomatis tersimpan di Puslah!_",
+                "✅ _Laporan kinerja harian Anda sudah otomatis tersimpan di DINAMIT!_",
                 chat_id: $bot->chatId(),
                 parse_mode: 'Markdown',
                 reply_markup: $this->buildActivityReplyMarkup($user, $activity)
@@ -1495,7 +1503,7 @@ class DailyActivityTelegramHandler
             $bot->sendMessage(
                 text: "✨ *Narasi Berhasil Dipoles AI:*\n\n" .
                 "\"{$formalized}\"\n\n" .
-                "✅ _Telah diperbarui pada laporan bukti dukung Puslah._",
+                "✅ _Telah diperbarui pada laporan bukti dukung DINAMIT._",
                 chat_id: $bot->chatId(),
                 parse_mode: 'Markdown'
             );
@@ -1932,16 +1940,35 @@ class DailyActivityTelegramHandler
         $user = User::where('telegram_chat_id', (string) $chatId)->first();
 
         if (!$user) {
+            $dailyActivitiesUrl = $this->getDailyActivitiesUrl();
             $bot->sendMessage(
                 text: "⚠️ *Akun Belum Terhubung*\n" .
-                "Silakan buka web Puslah, masuk ke halaman Profil, dan klik tombol *Hubungkan ke Telegram* untuk mulai mencatat.",
+                "Silakan login ke DINAMIT, buka menu *Bukti Dukung Harian*, lalu klik tombol *Hubungkan Telegram 📱* untuk mulai mencatat.\n\n" .
+                "🔗 *Buka langsung:* {$dailyActivitiesUrl}",
                 chat_id: $chatId,
-                parse_mode: 'Markdown'
+                parse_mode: 'Markdown',
+                reply_markup: $this->buildDinamitLinkKeyboard()
             );
             return null;
         }
 
         return $user;
+    }
+
+    protected function getDailyActivitiesUrl(): string
+    {
+        return route('filament.admin.resources.daily-activities.index');
+    }
+
+    protected function buildDinamitLinkKeyboard(): InlineKeyboardMarkup
+    {
+        return InlineKeyboardMarkup::make()
+            ->addRow(
+                InlineKeyboardButton::make(
+                    text: '🔗 Buka Bukti Dukung Harian DINAMIT',
+                    url: $this->getDailyActivitiesUrl()
+                )
+            );
     }
 
     /**

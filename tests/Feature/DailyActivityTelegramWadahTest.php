@@ -417,4 +417,44 @@ class DailyActivityTelegramWadahTest extends TestCase
         $this->assertStringContainsString($wadah->uuid, str_replace(' ', '', $normalizedOutput));
         $this->assertStringContainsString('/belum', $normalizedOutput);
     }
+
+    public function test_unlinked_telegram_messages_use_dinamit_branding_and_direct_daily_activities_link(): void
+    {
+        /** @var \SergiX44\Nutgram\Testing\FakeNutgram $bot */
+        $bot = app(Nutgram::class);
+
+        $expectedUrl = route('filament.admin.resources.daily-activities.index');
+
+        // Unlinked /start
+        $bot->hearMessage([
+            'message_id' => 4001,
+            'chat' => ['id' => 777888999, 'type' => 'private'],
+            'from' => ['id' => 777888999, 'first_name' => 'Tamu'],
+            'text' => '/start',
+        ])->reply();
+
+        $history = $bot->getRequestHistory();
+        $startBody = (string) end($history)['request']->getBody();
+        $this->assertStringContainsString('DINAMIT', $startBody);
+        $this->assertStringContainsString('Bukti Dukung Harian', $startBody);
+        $this->assertStringContainsString($expectedUrl, $startBody);
+        $this->assertStringNotContainsString('Puslah', $startBody);
+        $this->assertStringNotContainsString('Profil', $startBody);
+
+        // Unlinked regular text
+        $bot->hearMessage([
+            'message_id' => 4002,
+            'chat' => ['id' => 777888999, 'type' => 'private'],
+            'from' => ['id' => 777888999, 'first_name' => 'Tamu'],
+            'text' => 'Laporan kerja hari ini',
+        ])->reply();
+
+        $history = $bot->getRequestHistory();
+        $unauthBody = (string) end($history)['request']->getBody();
+        $this->assertStringContainsString('DINAMIT', $unauthBody);
+        $this->assertStringContainsString('Bukti Dukung Harian', $unauthBody);
+        $this->assertStringContainsString($expectedUrl, $unauthBody);
+        $this->assertStringNotContainsString('Puslah', $unauthBody);
+        $this->assertStringNotContainsString('Profil', $unauthBody);
+    }
 }

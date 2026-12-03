@@ -37,7 +37,7 @@ class SafePolling implements RunningMode
         $cachedOffset = Cache::get(self::OFFSET_CACHE_KEY);
         $offset = is_numeric($cachedOffset) && (int) $cachedOffset > 0 ? (int) $cachedOffset : 1;
 
-        print("🚀 Puslah SafePolling Bot Active! Listening on Telegram...\n");
+        print("🚀 DINAMIT SafePolling Bot Active! Listening on Telegram...\n");
         Log::info("Telegram SafePolling started with offset: {$offset}");
 
         $isInitialRun = ($offset === 1);

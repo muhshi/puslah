@@ -10,10 +10,10 @@ $handler = app(DailyActivityTelegramHandler::class);
 
 // Command /start dan /start {token}
 $bot->onCommand('start {token}', [$handler, 'handleStart'])
-    ->description('Mulai bot atau hubungkan dengan akun Puslah');
+    ->description('Mulai bot atau hubungkan dengan akun DINAMIT');
 
 $bot->onCommand('start', [$handler, 'handleStart'])
-    ->description('Mulai bot Bukti Dukung Puslah');
+    ->description('Mulai bot Bukti Dukung DINAMIT');
 
 // Command /today
 $bot->onCommand('today', [$handler, 'handleToday'])

@@ -62,7 +62,7 @@ class ListDailyActivities extends ListRecords
                             try {
                                 $bot = app(Nutgram::class);
                                 $bot->sendMessage(
-                                    text: "🔔 *Tes Koneksi Telegram Puslah Berhasil!*\n\nHalo *{$currentUser->name}*, akun Puslah Anda terhubung aktif dengan bot @{$botUsername}.",
+                                    text: "🔔 *Tes Koneksi Telegram DINAMIT Berhasil!*\n\nHalo *{$currentUser->name}*, akun DINAMIT Anda terhubung aktif dengan bot @{$botUsername}.",
                                     chat_id: (int) $currentUser->telegram_chat_id,
                                     parse_mode: 'Markdown'
                                 );
