@@ -46,6 +46,7 @@ return [
         'client_secret' => env('SIPETRA_CLIENT_SECRET'),
         'redirect' => env('SIPETRA_REDIRECT_URI'),
         'base_url' => env('SIPETRA_BASE_URL'),
+        'webhook_secret' => env('SIPETRA_WEBHOOK_SECRET'),
         'scopes' => ['identity_pegawai:read', 'employee:read', 'contact:read', 'roles:read'],
     ],
 

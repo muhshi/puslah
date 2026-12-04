@@ -2,94 +2,167 @@
 
 namespace App\Filament\Resources;
 
-use Filament\Schemas\Schema;
-use Filament\Forms\Components\Select;
-use Filament\Forms\Components\FileUpload;
-use Filament\Forms\Components\TextInput;
-use Filament\Forms\Components\DatePicker;
-use Filament\Forms\Components\Textarea;
-use Filament\Actions\Action;
-use Filament\Actions\EditAction;
-use Filament\Actions\BulkActionGroup;
-use Filament\Actions\DeleteBulkAction;
-use App\Filament\Resources\UserProfileResource\Pages\ListUserProfiles;
 use App\Filament\Resources\UserProfileResource\Pages\CreateUserProfile;
 use App\Filament\Resources\UserProfileResource\Pages\EditUserProfile;
-use App\Filament\Resources\UserProfileResource\Pages;
-use App\Filament\Resources\UserProfileResource\RelationManagers;
+use App\Filament\Resources\UserProfileResource\Pages\ListUserProfiles;
 use App\Models\UserProfile;
-use Filament\Forms;
+use App\Services\SipetraProfileSyncService;
+use App\Services\SipetraUserDataService;
+use Filament\Actions\Action;
+use Filament\Actions\BulkActionGroup;
+use Filament\Actions\DeleteBulkAction;
+use Filament\Actions\EditAction;
+use Filament\Forms\Components\DatePicker;
+use Filament\Forms\Components\FileUpload;
+use Filament\Forms\Components\Placeholder;
+use Filament\Forms\Components\Select;
+use Filament\Forms\Components\Textarea;
+use Filament\Forms\Components\TextInput;
+use Filament\Notifications\Notification;
 use Filament\Resources\Resource;
-use Filament\Tables;
+use Filament\Schemas\Components\Section;
+use Filament\Schemas\Schema;
 use Filament\Tables\Columns\ImageColumn;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Database\Eloquent\SoftDeletingScope;
 
 class UserProfileResource extends Resource
 {
     protected static ?string $model = UserProfile::class;
 
-    protected static string | \BackedEnum | null $navigationIcon = 'heroicon-o-users';
+    protected static string|\BackedEnum|null $navigationIcon = 'heroicon-o-users';
 
-    protected static string | \UnitEnum | null $navigationGroup = 'Pengaturan Akun';
+    protected static string|\UnitEnum|null $navigationGroup = 'Pengaturan Akun';
+
     protected static ?string $navigationLabel = 'Profil Pengguna';
+
+    public static function getSipetraUserEditUrl(?UserProfile $record): string
+    {
+        $base = rtrim((string) config('services.sipetra.base_url', 'https://bpsdemak.com'), '/');
+        $sipetraId = $record?->user?->sipetra_id;
+
+        return $sipetraId
+            ? "{$base}/admin/users/{$sipetraId}/edit"
+            : "{$base}/admin/users";
+    }
 
     public static function form(Schema $schema): Schema
     {
+        $isSsotLinked = fn (?UserProfile $record): bool => filled($record?->user?->sipetra_id);
+
         return $schema
             ->components([
-                Select::make('user_id')
-                    ->label('Nama User')
-                    ->relationship('user', 'name')
-                    ->required(),
-                FileUpload::make('avatar_path')
-                    ->label('Foto Profil')
-                    ->image()
-                    ->directory('avatars')
-                    ->disk('public')
-                    ->visibility('public')
-                    ->imageEditor()
-                    ->maxSize(2048)
-                    ->downloadable()
-                    ->openable()
-                    ->helperText('JPG/PNG, maks 2MB'),
-                TextInput::make('full_name')
-                    ->label('Nama Lengkap')
-                    ->required(),
-                TextInput::make('nickname')
-                    ->label('Nama Panggilan'),
-                TextInput::make('birth_place')
-                    ->label('Tempat Lahir'),
-                DatePicker::make('birth_date')
-                    ->label('Tanggal Lahir'),
-                Select::make('gender')
-                    ->label('Jenis Kelamin')
-                    ->options([
-                        'L' => 'Laki-laki',
-                        'P' => 'Perempuan',
-                    ]),
-                Textarea::make('address')
-                    ->label('Alamat')
-                    ->columnSpanFull(),
-                TextInput::make('phone')
-                    ->label('No. HP / WA')
-                    ->tel(),
-                TextInput::make('employment_status')
-                    ->label('Status Kepegawaian')
-                    ->required(),
-                TextInput::make('jabatan')
-                    ->label('Jabatan')
-                    ->maxLength(100),
-                TextInput::make('nip')
-                    ->label('NIP')
-                    ->maxLength(50)
-                    ->helperText('Khusus Pegawai BPS'),
-                TextInput::make('pangkat_golongan')
-                    ->label('Pangkat/Golongan')
-                    ->maxLength(100)
-                    ->helperText('Contoh: Penata Muda Tingkat 1 / IIIb'),
+                Section::make('Integrasi SSOT SIPETRA')
+                    ->description('Data identitas, kepegawaian, dan kontak utama dikelola terpusat di SIPETRA. Gunakan tombol "Kelola di SIPETRA" untuk mengubah data pegawai yang terhubung SSO.')
+                    ->schema([
+                        Select::make('user_id')
+                            ->label('Nama User')
+                            ->relationship('user', 'name')
+                            ->disabled(fn (?UserProfile $record): bool => $record !== null)
+                            ->required(),
+                        Placeholder::make('sipetra_email')
+                            ->label('Email Akun')
+                            ->content(fn (?UserProfile $record): string => $record?->user?->email ?: '-'),
+                        Placeholder::make('sipetra_id_info')
+                            ->label('SIPETRA ID')
+                            ->content(fn (?UserProfile $record): string => $record?->user?->sipetra_id ? (string) $record->user->sipetra_id : 'Belum terhubung SSO'),
+                        Placeholder::make('sipetra_bank_nik')
+                            ->label('NIK & Rekening Bank (Live SIPETRA)')
+                            ->content(function (?UserProfile $record): string {
+                                if (! $record?->user) {
+                                    return '-';
+                                }
+                                $rows = app(SipetraUserDataService::class)->fetchForUsers(collect([$record->user]));
+                                $row = $rows[$record->user->id] ?? null;
+                                if (! $row) {
+                                    return 'Tidak tersedia / koneksi SIPETRA tidak aktif';
+                                }
+                                $nik = $row->nik ?: '-';
+                                $bank = trim(($row->nama_bank ?? '').' '.($row->nomor_rekening ?? ''));
+                                $pemilik = $row->nama_pemilik_rekening ? " (a.n. {$row->nama_pemilik_rekening})" : '';
+
+                                return "NIK: {$nik} | Bank: ".($bank !== '' ? $bank.$pemilik : '-');
+                            })
+                            ->columnSpanFull(),
+                    ])
+                    ->columns(3),
+
+                Section::make('Identitas & Kepegawaian')
+                    ->schema([
+                        FileUpload::make('avatar_path')
+                            ->label('Foto Profil')
+                            ->image()
+                            ->directory('avatars')
+                            ->disk('public')
+                            ->visibility('public')
+                            ->imageEditor()
+                            ->maxSize(2048)
+                            ->downloadable()
+                            ->openable()
+                            ->disabled($isSsotLinked)
+                            ->helperText('JPG/PNG, maks 2MB'),
+                        TextInput::make('full_name')
+                            ->label('Nama Lengkap')
+                            ->disabled($isSsotLinked)
+                            ->required(),
+                        TextInput::make('nickname')
+                            ->label('Nama Panggilan (Lokal DINAMIT)'),
+                        TextInput::make('nip')
+                            ->label('NIP Baru (18 Digit)')
+                            ->maxLength(50)
+                            ->disabled($isSsotLinked)
+                            ->helperText('Khusus Pegawai BPS'),
+                        TextInput::make('old_nip')
+                            ->label('NIP Lama (9 Digit)')
+                            ->maxLength(50)
+                            ->disabled($isSsotLinked),
+                        TextInput::make('jabatan')
+                            ->label('Jabatan')
+                            ->disabled($isSsotLinked)
+                            ->maxLength(100),
+                        TextInput::make('pangkat_golongan')
+                            ->label('Pangkat/Golongan')
+                            ->maxLength(100)
+                            ->disabled($isSsotLinked)
+                            ->helperText('Contoh: Penata Muda Tingkat 1 / IIIb'),
+                        Select::make('employment_status')
+                            ->label('Status Kepegawaian')
+                            ->options([
+                                'aktif' => 'Aktif',
+                                'nonaktif' => 'Nonaktif',
+                            ])
+                            ->default('aktif')
+                            ->disabled($isSsotLinked)
+                            ->required(),
+                    ])
+                    ->columns(2),
+
+                Section::make('Biodata & Kontak')
+                    ->schema([
+                        TextInput::make('birth_place')
+                            ->label('Tempat Lahir')
+                            ->disabled($isSsotLinked),
+                        DatePicker::make('birth_date')
+                            ->label('Tanggal Lahir')
+                            ->disabled($isSsotLinked),
+                        Select::make('gender')
+                            ->label('Jenis Kelamin')
+                            ->options([
+                                'L' => 'Laki-laki',
+                                'P' => 'Perempuan',
+                            ])
+                            ->disabled($isSsotLinked),
+                        TextInput::make('phone')
+                            ->label('No. HP / WA')
+                            ->disabled($isSsotLinked)
+                            ->tel(),
+                        Textarea::make('address')
+                            ->label('Alamat')
+                            ->disabled($isSsotLinked)
+                            ->columnSpanFull(),
+                    ])
+                    ->columns(2),
             ]);
     }
 
@@ -97,9 +170,9 @@ class UserProfileResource extends Resource
     {
         return $table
             ->columns([
-                ImageColumn::make('avatar_path')
+                ImageColumn::make('avatar_url')
                     ->label('Foto')
-                    ->disk('public')       // pastikan sama dengan FileUpload
+                    ->getStateUsing(fn (UserProfile $record): ?string => $record->user?->getFilamentAvatarUrl())
                     ->imageHeight(48)
                     ->imageWidth(48)
                     ->circular(),
@@ -108,16 +181,22 @@ class UserProfileResource extends Resource
                     ->label('Nama Lengkap')
                     ->searchable(),
 
+                TextColumn::make('user.email')
+                    ->label('Email')
+                    ->searchable()
+                    ->toggleable(isToggledHiddenByDefault: true),
+
                 TextColumn::make('nickname')
                     ->label('Panggilan')
-                    ->searchable(),
+                    ->searchable()
+                    ->toggleable(),
 
                 TextColumn::make('gender')
                     ->label('JK')
-                    ->formatStateUsing(fn(?string $state) => match ($state) {
+                    ->formatStateUsing(fn (?string $state) => match ($state) {
                         'L' => 'Laki-laki',
                         'P' => 'Perempuan',
-                        default => '',
+                        default => '-',
                     })
                     ->toggleable(),
 
@@ -128,7 +207,7 @@ class UserProfileResource extends Resource
                 TextColumn::make('employment_status')
                     ->label('Status')
                     ->badge()
-                    ->color(fn(?string $state) => $state === 'aktif' ? 'success' : 'gray'),
+                    ->color(fn (?string $state) => $state === 'aktif' ? 'success' : 'gray'),
 
                 TextColumn::make('jabatan')
                     ->label('Jabatan')
@@ -140,9 +219,23 @@ class UserProfileResource extends Resource
                     ->searchable()
                     ->toggleable(isToggledHiddenByDefault: true),
 
+                TextColumn::make('old_nip')
+                    ->label('NIP Lama')
+                    ->searchable()
+                    ->toggleable(isToggledHiddenByDefault: true),
+
                 TextColumn::make('pangkat_golongan')
                     ->label('Pangkat')
                     ->searchable()
+                    ->toggleable(isToggledHiddenByDefault: true),
+
+                TextColumn::make('birth_place')
+                    ->label('Tempat Lahir')
+                    ->toggleable(isToggledHiddenByDefault: true),
+
+                TextColumn::make('birth_date')
+                    ->label('Tanggal Lahir')
+                    ->date('d M Y')
                     ->toggleable(isToggledHiddenByDefault: true),
 
                 TextColumn::make('created_at')
@@ -156,12 +249,28 @@ class UserProfileResource extends Resource
                     ->toggleable(isToggledHiddenByDefault: true),
             ])
             ->recordActions([
+                Action::make('sync_sipetra')
+                    ->label('Sync')
+                    ->icon('heroicon-o-arrow-path')
+                    ->color('success')
+                    ->tooltip('Tarik data terbaru pegawai ini dari SIPETRA')
+                    ->action(function (UserProfile $record): void {
+                        if (! $record->user) {
+                            return;
+                        }
+                        $synced = app(SipetraProfileSyncService::class)->syncUserFromDatabase($record->user);
+                        if ($synced) {
+                            Notification::make()->title('Profil disinkronkan dari SIPETRA')->success()->send();
+                        } else {
+                            Notification::make()->title('Data pegawai tidak ditemukan di SIPETRA atau koneksi tidak tersedia')->warning()->send();
+                        }
+                    }),
                 Action::make('sipetra')
                     ->label('SIPETRA')
                     ->icon('heroicon-o-arrow-top-right-on-square')
                     ->color('gray')
-                    ->tooltip('Buka Akun SIPETRA')
-                    ->url(fn (): string => rtrim(config('services.sipetra.base_url', 'https://bpsdemak.com'), '/') . '/account')
+                    ->tooltip('Edit pegawai ini di Admin SIPETRA')
+                    ->url(fn (UserProfile $record): string => self::getSipetraUserEditUrl($record))
                     ->openUrlInNewTab(),
                 EditAction::make(),
             ])
@@ -170,6 +279,11 @@ class UserProfileResource extends Resource
                     DeleteBulkAction::make(),
                 ]),
             ]);
+    }
+
+    public static function getEloquentQuery(): Builder
+    {
+        return parent::getEloquentQuery()->with(['user']);
     }
 
     public static function getRelations(): array

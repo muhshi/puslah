@@ -3,10 +3,12 @@
 namespace App\Filament\Resources\UserProfileResource\Pages;
 
 use Filament\Schemas\Components\Tabs\Tab;
-use App\Models\UserProfile;
-use Filament\Actions\CreateAction;
 use App\Filament\Resources\UserProfileResource;
-use Filament\Actions;
+use App\Models\UserProfile;
+use App\Services\SipetraProfileSyncService;
+use Filament\Actions\Action;
+use Filament\Actions\CreateAction;
+use Filament\Notifications\Notification;
 use Filament\Resources\Pages\ListRecords;
 use Illuminate\Database\Eloquent\Builder;
 use Spatie\Permission\Models\Role;
@@ -36,6 +38,22 @@ class ListUserProfiles extends ListRecords
     protected function getHeaderActions(): array
     {
         return [
+            Action::make('sync_all_sipetra')
+                ->label('Sync Semua dari SIPETRA')
+                ->icon('heroicon-o-arrow-path')
+                ->color('info')
+                ->requiresConfirmation()
+                ->modalHeading('Sinkronisasi Semua Profil dari SIPETRA')
+                ->modalDescription('Tarik data terbaru (nama, NIP, jabatan, pangkat, kontak, alamat, foto, dan status aktif) dari database SIPETRA ke seluruh profil DINAMIT.')
+                ->action(function (): void {
+                    $summary = app(SipetraProfileSyncService::class)->syncAllFromDatabase();
+
+                    Notification::make()
+                        ->title('Sinkronisasi SIPETRA Selesai')
+                        ->body("{$summary['synced']} disinkronkan, {$summary['skipped']} dilewati, {$summary['errors']} error.")
+                        ->status($summary['errors'] > 0 ? 'warning' : 'success')
+                        ->send();
+                }),
             CreateAction::make(),
         ];
     }

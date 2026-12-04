@@ -54,6 +54,12 @@ composer dev
 
 ## Changelog
 
+### 2026-12-04
+- **Sinkronisasi Profil Seamless SIPETRA ↔ DINAMIT & Perapian Tampilan Profil (`SipetraProfileSyncService`, `SsoController`, `SipetraWebhookController`, `SyncProfilesFromSipetra`, `UserProfileResource`):**
+  - Menambahkan `SipetraProfileSyncService` untuk menyinkronkan profil secara penuh dari payload OAuth `/api/user` maupun langsung dari `db_sipetra` (`full_name`, `nip_baru` → `nip`, `nip` → `old_nip`, `jabatan`, `golongan` → `pangkat_golongan`, `phone`, `address`, `birth_place`, `birth_date`, `gender` dengan normalisasi `LK`/`PR` → `L`/`P`, `is_active` → `employment_status`, dan `avatar_path`), serta menyederhanakan `SsoController::callback()` untuk memakainya.
+  - Menambahkan jalur sinkronisasi otomatis tanpa menunggu pegawai login ulang: webhook real-time `POST /api/webhooks/sipetra/user-updated` (`SipetraWebhookController`, diverifikasi dengan header `X-Sipetra-Webhook-Secret`), command `php artisan sipetra:sync-profiles {--user=}`, serta jadwal otomatis setiap 30 menit di `routes/console.php`.
+  - Memperbarui `UserProfileResource`, `ListUserProfiles`, dan `EditUserProfile`: field SSOT SIPETRA kini read-only untuk akun tertaut SSO (mencegah dual-edit), menampilkan `old_nip`, info `email`/`sipetra_id`/NIK & rekening live dari SIPETRA, memperbaiki rendering avatar URL eksternal, menambahkan tombol **Sync** satuan/massal, serta mengarahkan tombol *"Kelola di SIPETRA"* langsung ke `/admin/users/{sipetra_id}/edit`.
+
 ### 2026-12-03
 - **Penyesuaian Branding DINAMIT & Tautan Langsung Bukti Dukung Harian di Bot Telegram (`DailyActivityTelegramHandler`, `ListDailyActivities`, `routes/telegram.php`):**
   - Mengganti seluruh teks pesan bot Telegram dan tes koneksi dari *Puslah* / *halaman Profil* menjadi **DINAMIT** dengan arahan langsung ke menu **Bukti Dukung Harian**, dilengkapi tombol & URL langsung menuju `/admin/daily-activities`.

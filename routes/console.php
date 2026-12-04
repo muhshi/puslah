@@ -13,6 +13,7 @@ Artisan::command('inspire', function () {
 \Illuminate\Support\Facades\Schedule::command('activitylog:clean')->daily();
 \Illuminate\Support\Facades\Schedule::command('app:generate-certificates')->daily();
 \Illuminate\Support\Facades\Schedule::command('recap:update')->dailyAt('23:00');
+\Illuminate\Support\Facades\Schedule::command('sipetra:sync-profiles')->everyThirtyMinutes();
 
 // Pengingat Laporan Kinerja Harian Telegram (Multi-Tier, Hari Kerja)
 \Illuminate\Support\Facades\Schedule::command('daily-activity:send-reminders --tier=15:00')->weekdays()->at('15:00')->timezone('Asia/Jakarta');

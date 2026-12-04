@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\API\AttendanceController;
 use App\Http\Controllers\API\AuthController;
+use App\Http\Controllers\API\SipetraWebhookController;
 use App\Models\Attendance;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -36,4 +37,7 @@ Route::middleware('auth:api')->get('/me', function (Request $request) {
 Route::post('/telegram/webhook', function (\SergiX44\Nutgram\Nutgram $bot) {
     $bot->run();
 });
+
+// SIPETRA SSOT Profile Sync Webhook
+Route::post('/webhooks/sipetra/user-updated', [SipetraWebhookController::class, 'userUpdated']);
 
