@@ -52,9 +52,11 @@ class UserProfileResource extends Resource
         $isSsotLinked = fn (?UserProfile $record): bool => filled($record?->user?->sipetra_id);
 
         return $schema
+            ->columns(1)
             ->components([
                 Section::make('Integrasi SSOT SIPETRA')
                     ->description('Data identitas, kepegawaian, dan kontak utama dikelola terpusat di SIPETRA. Gunakan tombol "Kelola di SIPETRA" untuk mengubah data pegawai yang terhubung SSO.')
+                    ->columnSpanFull()
                     ->schema([
                         Select::make('user_id')
                             ->label('Nama User')
@@ -89,9 +91,11 @@ class UserProfileResource extends Resource
                     ->columns(3),
 
                 Section::make('Identitas & Kepegawaian')
+                    ->columnSpanFull()
                     ->schema([
                         FileUpload::make('avatar_path')
                             ->label('Foto Profil')
+                            ->avatar()
                             ->image()
                             ->directory('avatars')
                             ->disk('public')
@@ -101,6 +105,7 @@ class UserProfileResource extends Resource
                             ->downloadable()
                             ->openable()
                             ->disabled($isSsotLinked)
+                            ->columnSpanFull()
                             ->helperText('JPG/PNG, maks 2MB'),
                         TextInput::make('full_name')
                             ->label('Nama Lengkap')
@@ -139,6 +144,7 @@ class UserProfileResource extends Resource
                     ->columns(2),
 
                 Section::make('Biodata & Kontak')
+                    ->columnSpanFull()
                     ->schema([
                         TextInput::make('birth_place')
                             ->label('Tempat Lahir')
