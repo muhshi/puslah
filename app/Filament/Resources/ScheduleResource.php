@@ -2,34 +2,35 @@
 
 namespace App\Filament\Resources;
 
-use Filament\Schemas\Schema;
-use Filament\Schemas\Components\Section;
-use Filament\Forms\Components\Select;
-use Filament\Tables\Columns\TextColumn;
-use Filament\Actions\ViewAction;
-use Filament\Actions\EditAction;
-use Filament\Actions\DeleteAction;
-use Filament\Actions\BulkActionGroup;
-use Filament\Actions\DeleteBulkAction;
-use App\Filament\Resources\ScheduleResource\Pages\ListSchedules;
 use App\Filament\Resources\ScheduleResource\Pages;
-use App\Filament\Resources\ScheduleResource\RelationManagers;
+use App\Filament\Resources\ScheduleResource\Pages\ListSchedules;
 use App\Models\Schedule;
+use Filament\Actions\BulkActionGroup;
+use Filament\Actions\DeleteAction;
+use Filament\Actions\DeleteBulkAction;
+use Filament\Actions\EditAction;
+use Filament\Actions\ViewAction;
+use Filament\Forms\Components\Select;
 use Filament\Resources\Resource;
+use Filament\Schemas\Components\Section;
+use Filament\Schemas\Schema;
+use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Database\Eloquent\SoftDeletingScope;
 use Illuminate\Support\Facades\Auth;
 
 class ScheduleResource extends Resource
 {
     protected static ?string $model = Schedule::class;
 
-    protected static string | \BackedEnum | null $navigationIcon = 'heroicon-o-calendar-days';
+    protected static string|\BackedEnum|null $navigationIcon = 'heroicon-o-calendar-days';
 
-    protected static string | \UnitEnum | null $navigationGroup = 'Manajemen Kantor Cabang';
+    protected static string|\UnitEnum|null $navigationGroup = 'Manajemen Kantor Cabang';
+
     protected static ?string $navigationLabel = 'Jadwal';
+
     protected static ?int $navigationSort = 81;
+
     protected static bool $shouldRegisterNavigation = false;
 
     public static function form(Schema $schema): Schema
@@ -66,8 +67,7 @@ class ScheduleResource extends Resource
     {
         return $table
             ->modifyQueryUsing(function (Builder $query) {
-                //if(Auth::user()->hasRole('Doctor')) -> pakai ini bisa tapi terdeteksi error sama intelephense
-                if (Auth::user()->roles[0]->name != 'super_admin') {
+                if (! Auth::user()?->hasAnyRole(['super_admin', 'viewer'])) {
                     $query->where('user_id', Auth::user()->id);
                 }
             })
@@ -80,7 +80,7 @@ class ScheduleResource extends Resource
                     ->label('Email'),
 
                 TextColumn::make('shift.name')
-                    ->description(fn(Schedule $record): string => $record->shift->start_time . ' - ' . $record->shift->end_time)
+                    ->description(fn (Schedule $record): string => $record->shift->start_time.' - '.$record->shift->end_time)
                     ->sortable(),
 
                 TextColumn::make('office.name')
@@ -124,9 +124,9 @@ class ScheduleResource extends Resource
     {
         return [
             'index' => ListSchedules::route('/'),
-            //'create' => Pages\CreateSchedule::route('/create'),
-            //'view' => Pages\ViewSchedule::route('/{record}'),
-            //'edit' => Pages\EditSchedule::route('/{record}/edit'),
+            // 'create' => Pages\CreateSchedule::route('/create'),
+            // 'view' => Pages\ViewSchedule::route('/{record}'),
+            // 'edit' => Pages\EditSchedule::route('/{record}/edit'),
         ];
     }
 }

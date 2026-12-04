@@ -115,6 +115,7 @@ class SurveyResource extends Resource
                     ->label('Copy')
                     ->icon('heroicon-o-document-duplicate')
                     ->color('info')
+                    ->visible(fn (): bool => auth()->user()?->can('Create:Survey') ?? false)
                     ->modalHeading('Copy Kegiatan')
                     ->modalDescription('Ubah data kegiatan sebelum menyimpan. Petugas yang sudah di-assign akan ter-copy.')
                     ->schema([

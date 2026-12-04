@@ -2,69 +2,63 @@
 
 namespace App\Filament\Resources;
 
-use Filament\Schemas\Schema;
-use Filament\Schemas\Components\Section;
-use Filament\Schemas\Components\Group;
-use Filament\Forms\Components\Select;
-use Filament\Schemas\Components\Utilities\Set;
-use App\Models\Survey;
-use Carbon\Carbon;
-use App\Models\SurveyUser;
-use Filament\Notifications\Notification;
-use Filament\Schemas\Components\Utilities\Get;
-use Filament\Forms\Components\TextInput;
-use Filament\Forms\Components\Hidden;
-use Filament\Forms\Components\DatePicker;
-use Filament\Forms\Components\Toggle;
-use Filament\Forms\Components\Textarea;
-use Filament\Tables\Columns\TextColumn;
-use Filament\Tables\Filters\SelectFilter;
-use Filament\Actions\Action;
-use Illuminate\Support\Str;
-use App\Models\LaporanPerjalananDinas;
-use Filament\Actions\EditAction;
-use pxlrbt\FilamentExcel\Actions\ExportAction;
-use pxlrbt\FilamentExcel\Exports\ExcelExport;
-use pxlrbt\FilamentExcel\Columns\Column;
-use Filament\Actions\BulkActionGroup;
-use Filament\Actions\BulkAction;
-use Illuminate\Database\Eloquent\Collection;
-use pxlrbt\FilamentExcel\Actions\ExportBulkAction;
-use App\Jobs\GenerateBulkSuratTugasZip;
-use Filament\Actions\DeleteBulkAction;
-use App\Filament\Resources\SuratTugasResource\Pages\ListSuratTugas;
-use App\Filament\Resources\SuratTugasResource\Pages\CreateSuratTugas;
 use App\Filament\Resources\SuratTugasResource\Pages\CreateBulkSuratTugas;
-use App\Filament\Resources\SuratTugasResource\Pages\ManageBlockedNumbers;
+use App\Filament\Resources\SuratTugasResource\Pages\CreateSuratTugas;
 use App\Filament\Resources\SuratTugasResource\Pages\EditSuratTugas;
+use App\Filament\Resources\SuratTugasResource\Pages\ListSuratTugas;
 use App\Filament\Resources\SuratTugasResource\Pages\ListSuratTugasActivities;
-use App\Filament\Resources\SuratTugasResource\Pages;
-use App\Filament\Resources\SuratTugasResource\RelationManagers;
+use App\Filament\Resources\SuratTugasResource\Pages\ManageBlockedNumbers;
 use App\Filament\Resources\SuratTugasResource\Support\SuratTugasFormFactory;
+use App\Jobs\GenerateBulkSuratTugasZip;
+use App\Models\LaporanPerjalananDinas;
 use App\Models\SuratTugas;
-use Filament\Forms;
-use Filament\Resources\Resource;
-use Filament\Tables;
-use Filament\Tables\Table;
-use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Database\Eloquent\SoftDeletingScope;
-use App\Settings\SystemSettings;
-use PhpOffice\PhpWord\TemplateProcessor;
+use App\Models\Survey;
+use App\Models\SurveyUser;
 use App\Models\User;
 use App\Models\UserProfile;
-use App\Filament\Resources\LaporanPerjalananDinasResource;
 use App\Services\SppdService;
-use App\Services\SuratTugasPdfService;
 use App\Services\SuratTugasNumberingService;
+use App\Services\SuratTugasPdfService;
+use App\Settings\SystemSettings;
+use Carbon\Carbon;
+use Filament\Actions\Action;
+use Filament\Actions\BulkAction;
+use Filament\Actions\BulkActionGroup;
+use Filament\Actions\DeleteBulkAction;
+use Filament\Actions\EditAction;
+use Filament\Forms\Components\DatePicker;
+use Filament\Forms\Components\Hidden;
+use Filament\Forms\Components\Select;
+use Filament\Forms\Components\Textarea;
+use Filament\Forms\Components\TextInput;
+use Filament\Forms\Components\Toggle;
+use Filament\Notifications\Notification;
+use Filament\Resources\Resource;
+use Filament\Schemas\Components\Group;
+use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\Utilities\Get;
+use Filament\Schemas\Components\Utilities\Set;
+use Filament\Schemas\Schema;
+use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Filters\SelectFilter;
+use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Support\Str;
+use pxlrbt\FilamentExcel\Actions\ExportAction;
+use pxlrbt\FilamentExcel\Actions\ExportBulkAction;
+use pxlrbt\FilamentExcel\Columns\Column;
+use pxlrbt\FilamentExcel\Exports\ExcelExport;
 
 class SuratTugasResource extends Resource
 {
     protected static ?string $model = SuratTugas::class;
 
-    protected static string | \BackedEnum | null $navigationIcon = 'heroicon-o-document-text';
-    protected static string | \UnitEnum | null $navigationGroup = 'Manajemen Dokumen';
-    protected static ?string $navigationLabel = 'Surat Tugas';
+    protected static string|\BackedEnum|null $navigationIcon = 'heroicon-o-document-text';
 
+    protected static string|\UnitEnum|null $navigationGroup = 'Manajemen Dokumen';
+
+    protected static ?string $navigationLabel = 'Surat Tugas';
 
     public static function form(Schema $schema): Schema
     {
@@ -197,12 +191,12 @@ class SuratTugasResource extends Resource
                                     $newYear = Carbon::parse($state)->year;
                                     $oldYear = $record?->tanggal ? Carbon::parse($record->tanggal)->year : null;
 
-                                    if (!$record || $newYear !== $oldYear) {
+                                    if (! $record || $newYear !== $oldYear) {
                                         $next = SuratTugas::getNextNomorUrut($newYear);
                                         $set('nomor_urut', $next);
                                         self::updateNomorSurat($get, $set);
 
-                                        if (!$record || !$record->sppd) {
+                                        if (! $record || ! $record->sppd) {
                                             $nextSppd = SuratTugas::getNextNomorUrutSppd($newYear);
                                             $set('nomor_urut_sppd', $nextSppd);
                                             self::updateNomorSppd($get, $set);
@@ -214,7 +208,7 @@ class SuratTugasResource extends Resource
                             ->label('Abaikan Validasi Bentrok Tanggal')
                             ->helperText('Hanya untuk Admin. Jika diaktifkan, pegawai bisa ditugaskan di tanggal yang sama dengan survei lain.')
                             ->default(false)
-                            ->visible(fn() => auth()->user()?->hasAnyRole(['super_admin', 'Kepala', 'Kasubag'])),
+                            ->visible(fn () => auth()->user()?->hasAnyRole(['super_admin', 'Kepala', 'Kasubag'])),
                         DatePicker::make('waktu_mulai')
                             ->label('Mulai')
                             ->default(now()),
@@ -300,7 +294,7 @@ class SuratTugasResource extends Resource
 
                         Textarea::make('maksud_perjalanan')
                             ->label('Maksud Perjalanan Dinas')
-                            ->default(fn(Get $get) => $get('keperluan'))
+                            ->default(fn (Get $get) => $get('keperluan'))
                             ->columnSpanFull(),
 
                         TextInput::make('tempat_berangkat')
@@ -312,7 +306,7 @@ class SuratTugasResource extends Resource
                             ->label('Tempat Tujuan')
                             ->placeholder('Kosongkan untuk mengikuti Tempat Tugas')
                             ->maxLength(255),
-                    ])->columns(2)->visible(fn(Get $get) => $get('is_sppd')),
+                    ])->columns(2)->visible(fn (Get $get) => $get('is_sppd')),
                 ]),
 
                 Section::make('Pejabat Penandatangan (Snapshot)')
@@ -320,26 +314,26 @@ class SuratTugasResource extends Resource
                     ->schema([
                         TextInput::make('signer_city')
                             ->label('Kota Penetapan')
-                            ->default(fn() => app(SystemSettings::class)->cert_city)
+                            ->default(fn () => app(SystemSettings::class)->cert_city)
                             ->readOnly(),
                         TextInput::make('signer_name')
                             ->label('Nama Pejabat')
-                            ->default(fn() => app(SystemSettings::class)->cert_signer_name)
+                            ->default(fn () => app(SystemSettings::class)->cert_signer_name)
                             ->readOnly(),
                         TextInput::make('signer_nip')
                             ->label('NIP')
-                            ->default(fn() => app(SystemSettings::class)->cert_signer_nip)
+                            ->default(fn () => app(SystemSettings::class)->cert_signer_nip)
                             ->readOnly(),
                         Textarea::make('signer_title')
                             ->label('Jabatan Pejabat')
                             ->rows(3)
-                            ->default(fn() => app(SystemSettings::class)->cert_signer_title)
+                            ->default(fn () => app(SystemSettings::class)->cert_signer_title)
                             ->readOnly()
                             ->columnSpanFull(),
 
                         // Hidden signature path
                         Hidden::make('signer_signature_path')
-                            ->default(fn() => app(SystemSettings::class)->cert_signer_signature_path),
+                            ->default(fn () => app(SystemSettings::class)->cert_signer_signature_path),
                     ])
                     ->collapsed() // Collapsed by default so it doesn't clutter
                     ->columns(3),
@@ -379,22 +373,24 @@ class SuratTugasResource extends Resource
                     ->date('d M Y')
                     ->sortable()
                     ->description(function (SuratTugas $record): ?string {
-                        if (!$record->waktu_mulai && !$record->waktu_selesai) {
+                        if (! $record->waktu_mulai && ! $record->waktu_selesai) {
                             return null;
                         }
                         $periode = SuratTugasResource::formatPeriodeTugas($record->waktu_mulai, $record->waktu_selesai);
+
                         return "Tugas: {$periode}";
                     })
                     ->tooltip(function (SuratTugas $record): ?string {
-                        if (!$record->waktu_mulai && !$record->waktu_selesai) {
+                        if (! $record->waktu_mulai && ! $record->waktu_selesai) {
                             return null;
                         }
-                        return 'Pelaksanaan Tugas: ' . SuratTugasResource::formatPeriodeTugas($record->waktu_mulai, $record->waktu_selesai);
+
+                        return 'Pelaksanaan Tugas: '.SuratTugasResource::formatPeriodeTugas($record->waktu_mulai, $record->waktu_selesai);
                     }),
 
                 TextColumn::make('status')
                     ->badge()
-                    ->color(fn(string $state): string => match ($state) {
+                    ->color(fn (string $state): string => match ($state) {
                         'approved' => 'success',
                         'rejected' => 'danger',
                         default => 'warning',
@@ -426,7 +422,7 @@ class SuratTugasResource extends Resource
                     ->icon('heroicon-o-eye')
                     ->visible(false)
                     ->color('info')
-                    ->url(fn(SuratTugas $record) => route('surat-tugas.preview', $record->id))
+                    ->url(fn (SuratTugas $record) => route('surat-tugas.preview', $record->id))
                     ->openUrlInNewTab(),
 
                 Action::make('approve')
@@ -455,14 +451,14 @@ class SuratTugasResource extends Resource
                 Action::make('pdf')
                     ->label('PDF')
                     ->icon('heroicon-o-document-arrow-down')
-                    ->color(fn(SuratTugas $record) => $record->status === 'approved' ? 'danger' : 'gray')
-                    ->action(fn(SuratTugas $record) => app(SuratTugasPdfService::class)->downloadPdf($record)),
+                    ->color(fn (SuratTugas $record) => $record->status === 'approved' ? 'danger' : 'gray')
+                    ->action(fn (SuratTugas $record) => app(SuratTugasPdfService::class)->downloadPdf($record)),
 
                 Action::make('generate_sppd')
                     ->label('Buat SPPD')
                     ->icon('heroicon-o-plus-circle')
                     ->color('primary')
-                    ->visible(fn(SuratTugas $record) => $record->sppd === null && auth()->user()->hasAnyRole(['super_admin', 'Kasubag', 'Kepala', 'Operator', 'Ketua Tim', 'Pegawai']))
+                    ->visible(fn (SuratTugas $record) => $record->sppd === null && auth()->user()->hasAnyRole(['super_admin', 'Kasubag', 'Kepala', 'Operator', 'Ketua Tim', 'Pegawai']))
                     ->schema([
                         TextInput::make('nomor_sppd')
                             ->label('Nomor SPPD')
@@ -477,6 +473,7 @@ class SuratTugasResource extends Resource
                                 $nextUrut = SuratTugas::getNextNomorUrutSppd($year);
                                 $urut = str_pad($nextUrut, 4, '0', STR_PAD_LEFT);
                                 $klasifikasi = 'KP.650';
+
                                 return "{$prefix}-{$urut}/{$office}/SE2026/{$klasifikasi}/{$year}";
                             })
                             ->live(onBlur: true)
@@ -494,8 +491,9 @@ class SuratTugasResource extends Resource
                             })
                             ->live()
                             ->afterStateUpdated(function (Get $get, Set $set, $state) {
-                                if (blank($state))
+                                if (blank($state)) {
                                     return;
+                                }
                                 $settings = app(SystemSettings::class);
                                 $prefix = $settings->surat_prefix ?? 'B';
                                 $office = $settings->office_code ?? '33210';
@@ -505,7 +503,7 @@ class SuratTugasResource extends Resource
                                 $set('nomor_sppd', "{$prefix}-{$urut}/{$office}/SE2026/{$klasifikasi}/{$year}");
                             }),
                         Hidden::make('kode_klasifikasi_sppd')->default('KP.650'),
-                        Hidden::make('tahun_sppd')->default(fn(SuratTugas $record) => Carbon::parse($record->tanggal)->year),
+                        Hidden::make('tahun_sppd')->default(fn (SuratTugas $record) => Carbon::parse($record->tanggal)->year),
                         Select::make('tingkat_perjalanan_dinas')
                             ->label('Tingkat Perjalanan Dinas')
                             ->options([
@@ -532,7 +530,7 @@ class SuratTugasResource extends Resource
                             ->required(),
                         Textarea::make('maksud_perjalanan')
                             ->label('Maksud Perjalanan Dinas')
-                            ->default(fn(SuratTugas $record) => "Transport lokal dalam rangka {$record->keperluan}")
+                            ->default(fn (SuratTugas $record) => "Transport lokal dalam rangka {$record->keperluan}")
                             ->required()
                             ->columnSpanFull(),
                         TextInput::make('tempat_berangkat')
@@ -542,7 +540,7 @@ class SuratTugasResource extends Resource
                             ->required(),
                         TextInput::make('tempat_tujuan')
                             ->label('Tempat Tujuan')
-                            ->default(fn(SuratTugas $record) => $record->tempat_tugas)
+                            ->default(fn (SuratTugas $record) => $record->tempat_tugas)
                             ->maxLength(255)
                             ->required(),
                     ])
@@ -554,14 +552,15 @@ class SuratTugasResource extends Resource
                     ->label('Cetak SPPD')
                     ->icon('heroicon-o-document-text')
                     ->color('success')
-                    ->visible(fn(SuratTugas $record) => $record->sppd !== null)
-                    ->action(fn(SuratTugas $record) => app(SppdService::class)->downloadWord($record)),
+                    ->visible(fn (SuratTugas $record) => $record->sppd !== null)
+                    ->action(fn (SuratTugas $record) => app(SppdService::class)->downloadWord($record)),
                 Action::make('generate_lpd')
                     ->label('Buat LPD')
                     ->icon('heroicon-o-document-plus')
                     ->color('info')
-                    ->visible(fn(SuratTugas $record) => LaporanPerjalananDinas::canCreateLpd($record))
-                    ->url(fn(SuratTugas $record) => LaporanPerjalananDinasResource::getUrl('create', ['surat_tugas_id' => $record->id])),
+                    ->visible(fn (SuratTugas $record) => LaporanPerjalananDinas::canCreateLpd($record)
+                        && (auth()->user()?->can('Create:LaporanPerjalananDinas') ?? false))
+                    ->url(fn (SuratTugas $record) => LaporanPerjalananDinasResource::getUrl('create', ['surat_tugas_id' => $record->id])),
                 Action::make('view_lpd')
                     ->label(function (SuratTugas $record) {
                         $count = $record->laporan_perjalanan_dinas_count ?? $record->laporanPerjalananDinas->count();
@@ -569,16 +568,18 @@ class SuratTugasResource extends Resource
                         if ($max > 1) {
                             return "Lihat LPD ({$count}/{$max})";
                         }
+
                         return 'Lihat LPD';
                     })
                     ->icon('heroicon-o-document-check')
                     ->color('success')
-                    ->visible(fn(SuratTugas $record) => ($record->laporan_perjalanan_dinas_count ?? $record->laporanPerjalananDinas->count()) > 0)
+                    ->visible(fn (SuratTugas $record) => ($record->laporan_perjalanan_dinas_count ?? $record->laporanPerjalananDinas->count()) > 0)
                     ->url(function (SuratTugas $record) {
                         $lpds = $record->laporanPerjalananDinas;
                         if ($lpds->count() === 1) {
                             return LaporanPerjalananDinasResource::getUrl('edit', ['record' => $lpds->first()->id]);
                         }
+
                         return LaporanPerjalananDinasResource::getUrl('index', [
                             'tableFilters' => [
                                 'survey' => ['value' => $record->survey_id],
@@ -597,7 +598,7 @@ class SuratTugasResource extends Resource
                     ->exports([
                         ExcelExport::make()
                             ->fromTable()
-                            ->withFilename('Surat_Tugas_' . date('Y-m-d'))
+                            ->withFilename('Surat_Tugas_'.date('Y-m-d'))
                             ->withColumns([
                                 Column::make('nomor_surat'),
                                 Column::make('user.name')->heading('Pegawai'),
@@ -617,7 +618,7 @@ class SuratTugasResource extends Resource
                         ->label('Approve Selected')
                         ->icon('heroicon-o-check-circle')
                         ->color('success')
-                        ->visible(fn() => auth()->user()->hasAnyRole(['super_admin', 'Kepala', 'Kasubag']))
+                        ->visible(fn () => auth()->user()->hasAnyRole(['super_admin', 'Kepala', 'Kasubag']))
                         ->requiresConfirmation()
                         ->action(function (Collection $records) {
                             $count = 0;
@@ -642,7 +643,7 @@ class SuratTugasResource extends Resource
                         ->label('Buat SPPD')
                         ->icon('heroicon-o-document-plus')
                         ->color('primary')
-                        ->visible(fn() => auth()->user()->hasAnyRole(['super_admin', 'Kepala', 'Kasubag', 'Operator', 'Ketua Tim', 'Pegawai']))
+                        ->visible(fn () => auth()->user()->hasAnyRole(['super_admin', 'Kepala', 'Kasubag', 'Operator', 'Ketua Tim', 'Pegawai']))
                         ->schema([
                             TextInput::make('nomor_urut_sppd_mulai')
                                 ->label('Nomor Urut Mulai')
@@ -661,6 +662,7 @@ class SuratTugasResource extends Resource
                                     $office = $settings->office_code ?? '33210';
                                     $klasifikasi = 'KP.650';
                                     $year = now()->year;
+
                                     return "{$prefix}-{urut}/{$office}/SE2026/{$klasifikasi}/{$year}";
                                 })
                                 ->helperText('Gunakan {urut} di mana nomor urut akan disisipkan (contoh: B-{urut}/33210/SE2026/KP.650/2026)'),
@@ -713,7 +715,7 @@ class SuratTugasResource extends Resource
                         ->label('Update Pejabat Terpilih')
                         ->icon('heroicon-o-arrow-path')
                         ->color('warning')
-                        ->visible(fn() => auth()->user()->hasAnyRole(['super_admin', 'kepala', 'kasubag']))
+                        ->visible(fn () => auth()->user()->hasAnyRole(['super_admin', 'kepala', 'kasubag']))
                         ->requiresConfirmation()
                         ->action(function (Collection $records) {
                             $settings = app(SystemSettings::class);
@@ -742,11 +744,12 @@ class SuratTugasResource extends Resource
                             $settings = app(SystemSettings::class);
                             $templatePath = $settings->surat_tugas_template_path;
 
-                            if (!$templatePath || !file_exists(storage_path('app/public/' . $templatePath))) {
+                            if (! $templatePath || ! file_exists(storage_path('app/public/'.$templatePath))) {
                                 Notification::make()
                                     ->title('Template belum diupload di Pengaturan Sistem')
                                     ->danger()
                                     ->send();
+
                                 return;
                             }
 
@@ -768,6 +771,7 @@ class SuratTugasResource extends Resource
                             if ($pendingCount > 0) {
                                 return "⚠️ {$pendingCount} surat tugas belum di-approve";
                             }
+
                             return 'Download PDF';
                         })
                         ->modalDescription(function (Collection $records) {
@@ -775,6 +779,7 @@ class SuratTugasResource extends Resource
                             if ($pendingCount > 0) {
                                 return "Ada {$pendingCount} surat tugas yang belum di-approve. PDF yang belum approved tidak akan memiliki QR Code. Tetap download?";
                             }
+
                             return "Download {$records->count()} surat tugas sebagai satu file PDF gabungan?";
                         })
                         ->requiresConfirmation()
@@ -802,7 +807,7 @@ class SuratTugasResource extends Resource
         /** @var User $user */
         $user = auth()->user();
 
-        if ($user && !$user->hasRole(['super_admin', 'Kasubag', 'Kepala', 'Operator', 'Ketua Tim'])) {
+        if ($user && ! $user->hasRole(['super_admin', 'Kasubag', 'Kepala', 'Operator', 'Ketua Tim', 'viewer'])) {
             $query->where('user_id', $user->id);
         }
 

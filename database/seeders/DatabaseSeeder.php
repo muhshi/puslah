@@ -5,6 +5,10 @@ namespace Database\Seeders;
 use App\Models\User;
 // use Illuminate\Database\Console\Seeds\WithoutModelEvents;
 use Illuminate\Database\Seeder;
+use Illuminate\Support\Facades\Artisan;
+use Spatie\Permission\Models\Permission;
+use Spatie\Permission\Models\Role;
+use Spatie\Permission\PermissionRegistrar;
 
 class DatabaseSeeder extends Seeder
 {
@@ -14,19 +18,19 @@ class DatabaseSeeder extends Seeder
     public function run(): void
     {
         // Reset cached roles and permissions
-        app()[\Spatie\Permission\PermissionRegistrar::class]->forgetCachedPermissions();
+        app()[PermissionRegistrar::class]->forgetCachedPermissions();
 
         // Create Roles
-        $superAdminRole = \Spatie\Permission\Models\Role::firstOrCreate(['name' => 'super_admin']);
-        $mitraRole = \Spatie\Permission\Models\Role::firstOrCreate(['name' => 'Mitra']);
-        $organikRole = \Spatie\Permission\Models\Role::firstOrCreate(['name' => 'Organik']);
-        $pengolahanRole = \Spatie\Permission\Models\Role::firstOrCreate(['name' => 'Pengolahan']);
-        $kepalaRole = \Spatie\Permission\Models\Role::firstOrCreate(['name' => 'Kepala']);
-        $operatorRole = \Spatie\Permission\Models\Role::firstOrCreate(['name' => 'Operator']);
-        $ketuaTimRole = \Spatie\Permission\Models\Role::firstOrCreate(['name' => 'Ketua Tim']);
+        $superAdminRole = Role::firstOrCreate(['name' => 'super_admin']);
+        $mitraRole = Role::firstOrCreate(['name' => 'Mitra']);
+        $organikRole = Role::firstOrCreate(['name' => 'Organik']);
+        $pengolahanRole = Role::firstOrCreate(['name' => 'Pengolahan']);
+        $kepalaRole = Role::firstOrCreate(['name' => 'Kepala']);
+        $operatorRole = Role::firstOrCreate(['name' => 'Operator']);
+        $ketuaTimRole = Role::firstOrCreate(['name' => 'Ketua Tim']);
 
         // Generate Permissions via Shield
-        \Illuminate\Support\Facades\Artisan::call('shield:generate', ['--all' => true]);
+        Artisan::call('shield:generate', ['--all' => true]);
 
         // Assign Permissions based on CSV
         $rolePermissions = [
@@ -237,32 +241,54 @@ class DatabaseSeeder extends Seeder
         ];
 
         foreach ($rolePermissions as $roleName => $permissions) {
-            $role = \Spatie\Permission\Models\Role::where('name', $roleName)->first();
+            $role = Role::where('name', $roleName)->first();
             if ($role) {
                 // Determine guard, default to web. Shield generates for web usually.
                 $role->syncPermissions($permissions);
             }
         }
 
-        $admin = User::factory()->create([
-            'name' => 'Admin',
-            'email' => 'admin@gmail.com',
-            'password' => bcrypt('admin'),
-        ]);
-        $admin->removeRole('Mitra');
-        $admin->assignRole('super_admin');
+        $viewerRole = Role::firstOrCreate(['name' => 'viewer', 'guard_name' => 'web']);
+        $viewPermissions = Permission::query()
+            ->where('guard_name', 'web')
+            ->pluck('name')
+            ->filter(fn (string $name): bool => str_starts_with($name, 'View:')
+                || str_starts_with($name, 'ViewAny:')
+                || str_starts_with($name, 'view_'))
+            ->values();
+        $viewerRole->syncPermissions($viewPermissions);
 
+        if (app()->environment(['local', 'testing'])) {
+            $admin = User::factory()->create([
+                'name' => 'Viewer Admin',
+                'email' => 'admin@gmail.com',
+                'password' => bcrypt('admin'),
+            ]);
+            $admin->syncRoles([$viewerRole]);
 
-        User::factory()->create([
-            'name' => 'Muhshi',
-            'email' => 'amuhshi@gmail.com',
-            'password' => bcrypt('muhshi'),
-        ]);
-        User::factory()->create([
-            'name' => 'Masykuri Zaen',
-            'email' => 'zaen@gmail.com',
-            'password' => bcrypt('zaen'),
-        ]);
+            User::factory()->create([
+                'name' => 'Muhshi',
+                'email' => 'amuhshi@gmail.com',
+                'password' => bcrypt('muhshi'),
+            ]);
+            User::factory()->create([
+                'name' => 'Masykuri Zaen',
+                'email' => 'zaen@gmail.com',
+                'password' => bcrypt('zaen'),
+            ]);
+        } else {
+            $legacyAdmin = User::where('email', 'admin@gmail.com')->first();
+            if ($legacyAdmin) {
+                $legacyAdmin->syncRoles([$viewerRole]);
+            }
+        }
+
+        foreach (['abdul.muhshi@bps.go.id', 'muammal.adib@bps.go.id'] as $superAdminEmail) {
+            $pegawaiAdmin = User::where('email', $superAdminEmail)->first();
+            if ($pegawaiAdmin) {
+                $pegawaiAdmin->assignRole($superAdminRole);
+            }
+        }
 
         $this->call(OfficeSeeder::class);
         $this->call(ShiftSeeder::class);
