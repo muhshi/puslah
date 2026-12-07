@@ -78,8 +78,10 @@ class CreateBulkSuratTugas extends Page implements HasForms
     public function form(Schema $schema): Schema
     {
         return $schema
+            ->columns(1)
             ->components([
                 Section::make('Pilih Kegiatan / Pelatihan & Pegawai')
+                    ->columnSpanFull()
                     ->description('Pilih kegiatan atau pelatihan terlebih dahulu, lalu pilih pegawai dari peserta terdaftar.')
                     ->schema([
                         Select::make('survey_id')
@@ -169,6 +171,7 @@ class CreateBulkSuratTugas extends Page implements HasForms
                     ])->columns(2),
 
                 Section::make('Data Surat (Berlaku untuk Semua)')
+                    ->columnSpanFull()
                     ->schema([
                         Group::make()->schema([
                             ToggleButtons::make('sumber_jabatan')

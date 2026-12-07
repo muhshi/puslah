@@ -63,8 +63,11 @@ class SuratTugasResource extends Resource
     public static function form(Schema $schema): Schema
     {
         return $schema
+            ->columns(1)
             ->components([
-                Section::make('Informasi Tugas')->schema([
+                Section::make('Informasi Tugas')
+                    ->columnSpanFull()
+                    ->schema([
                     Group::make()->schema([
                         Select::make('survey_id')
                             ->label('Kegiatan / Pelatihan (Opsional)')
@@ -228,7 +231,9 @@ class SuratTugasResource extends Resource
                         ->columnSpanFull(),
                 ])->columns(2),
 
-                Section::make('Informasi SPPD')->schema([
+                Section::make('Informasi SPPD')
+                    ->columnSpanFull()
+                    ->schema([
                     Toggle::make('is_sppd')
                         ->label('Memerlukan SPPD?')
                         ->default(false)
@@ -310,6 +315,7 @@ class SuratTugasResource extends Resource
                 ]),
 
                 Section::make('Pejabat Penandatangan (Snapshot)')
+                    ->columnSpanFull()
                     ->description('Data ini tersimpan di surat dan tidak akan berubah meski pengaturan sistem diganti.')
                     ->schema([
                         TextInput::make('signer_city')

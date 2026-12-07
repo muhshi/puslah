@@ -54,6 +54,10 @@ composer dev
 
 ## Changelog
 
+### 2026-12-07
+- **Perbaikan Layout Full-Width Form Surat Tugas, Laporan Perjalanan Dinas, & Laporan Lembur (`SuratTugasResource`, `CreateBulkSuratTugas`, `LaporanPerjalananDinasResource`, `LaporanLemburResource`):**
+  - Menambahkan `->columns(1)` pada `Schema` dan `->columnSpanFull()` pada setiap `Section` di form `SuratTugasResource`, `CreateBulkSuratTugas`, `LaporanPerjalananDinasResource`, dan `LaporanLemburResource` agar section kembali tampil melebar penuh (tidak terpecah menjadi 2 kolom menyamping di Filament v5).
+
 ### 2026-12-04
 - **Sinkronisasi Profil Seamless SIPETRA ↔ DINAMIT & Perapian Tampilan Profil (`SipetraProfileSyncService`, `SsoController`, `SipetraWebhookController`, `SyncProfilesFromSipetra`, `UserProfileResource`):**
   - Menambahkan `SipetraProfileSyncService` untuk menyinkronkan profil secara penuh dari payload OAuth `/api/user` maupun langsung dari `db_sipetra` (`full_name`, `nip_baru` → `nip`, `nip` → `old_nip`, `jabatan`, `golongan` → `pangkat_golongan`, `phone`, `address`, `birth_place`, `birth_date`, `gender` dengan normalisasi `LK`/`PR` → `L`/`P`, `is_active` → `employment_status`, dan `avatar_path`), serta menyederhanakan `SsoController::callback()` untuk memakainya.

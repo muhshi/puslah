@@ -64,8 +64,11 @@ class LaporanPerjalananDinasResource extends Resource
         $isSuperAdmin = Auth::user()?->hasRole('super_admin') ?? false;
 
         return $schema
+            ->columns(1)
             ->components([
-                Section::make('Pilih Pegawai, Survey & Surat Tugas')->schema([
+                Section::make('Pilih Pegawai, Survey & Surat Tugas')
+                    ->columnSpanFull()
+                    ->schema([
                     Select::make('user_id_temp')
                         ->label('Pegawai / Petugas')
                         ->searchable()
@@ -283,7 +286,9 @@ class LaporanPerjalananDinasResource extends Resource
                         ->required(),
                 ])->columns($isSuperAdmin ? 3 : 2),
 
-                Section::make('Data Laporan')->schema([
+                Section::make('Data Laporan')
+                    ->columnSpanFull()
+                    ->schema([
                     TextInput::make('nomor_surat_tugas')
                         ->label('Nomor Surat Tugas')
                         ->disabled()
@@ -595,7 +600,9 @@ class LaporanPerjalananDinasResource extends Resource
                         ->maxLength(255),
                 ])->columns(2),
 
-                Section::make('Dokumentasi Foto')->schema([
+                Section::make('Dokumentasi Foto')
+                    ->columnSpanFull()
+                    ->schema([
                     Repeater::make('fotos')
                         ->relationship('fotos')
                         ->schema([

@@ -42,8 +42,10 @@ class LaporanLemburResource extends Resource
     public static function form(Schema $schema): Schema
     {
         return $schema
+            ->columns(1)
             ->components([
                 Section::make('Pegawai & Waktu')
+                    ->columnSpanFull()
                     ->schema([
                         Select::make('user_id')
                             ->label('Pegawai')
@@ -75,6 +77,7 @@ class LaporanLemburResource extends Resource
                     ])->columns(2),
 
                 Section::make('Uraian Pekerjaan')
+                    ->columnSpanFull()
                     ->schema([
                         RichEditor::make('pekerjaan')
                             ->label('Uraian Pekerjaan / Output')
@@ -96,6 +99,7 @@ class LaporanLemburResource extends Resource
                     ]),
 
                 Section::make('Dokumentasi Foto')
+                    ->columnSpanFull()
                     ->description('Wajib melampirkan minimal 2 foto.')
                     ->schema([
                         FileUpload::make('foto_1')
