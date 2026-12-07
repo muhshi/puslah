@@ -54,24 +54,40 @@ class SafePolling implements RunningMode
                     allowed_updates: $config->pollingAllowedUpdates
                 );
             } catch (ConnectException $e) {
-                // cURL error 28 / timeout normal saat long-polling tidak ada pesan masuk
-                // Lanjutkan loop tanpa mencatat error berat dan tanpa mematikan bot
+                // cURL error 28 / Operation timed out normal saat long-polling tidak ada pesan masuk
+                if ($this->isPollingOperationTimeout($e)) {
+                    continue;
+                }
+
+                $msg = $this->sanitizeErrorMessage($e->getMessage());
+                print("⚠️ Guzzle connect glitch: {$msg}\n");
+                Log::warning("Telegram SafePolling connect glitch: {$msg}");
+                sleep(2);
                 continue;
             } catch (RequestException $e) {
                 // Error HTTP dari Telegram (misal 502 Bad Gateway atau 429 Too Many Requests)
                 $statusCode = $e->getResponse()?->getStatusCode() ?: 0;
-                print("⚠️ Telegram HTTP {$statusCode}: " . $e->getMessage() . "\n");
-                Log::warning("Telegram SafePolling HTTP Error [{$statusCode}]: " . $e->getMessage());
+                $msg = $this->sanitizeErrorMessage($e->getMessage());
+                print("⚠️ Telegram HTTP {$statusCode}: {$msg}\n");
+                Log::warning("Telegram SafePolling HTTP Error [{$statusCode}]: {$msg}");
                 sleep(2);
                 continue;
             } catch (GuzzleException $e) {
-                print("⚠️ Guzzle network glitch: " . $e->getMessage() . "\n");
-                Log::warning("Telegram SafePolling network glitch: " . $e->getMessage());
+                if ($this->isPollingOperationTimeout($e)) {
+                    continue;
+                }
+
+                $msg = $this->sanitizeErrorMessage($e->getMessage());
+                print("⚠️ Guzzle network glitch: {$msg}\n");
+                Log::warning("Telegram SafePolling network glitch: {$msg}");
                 sleep(2);
                 continue;
             } catch (Throwable $e) {
-                print("❌ Unexpected polling error: " . $e->getMessage() . "\n");
-                Log::error("Telegram SafePolling unexpected error: " . $e->getMessage(), ['trace' => $e->getTraceAsString()]);
+                $msg = $this->sanitizeErrorMessage($e->getMessage());
+                print("❌ Unexpected polling error: {$msg}\n");
+                Log::error("Telegram SafePolling unexpected error: {$msg}", [
+                    'trace' => $this->sanitizeErrorMessage($e->getTraceAsString()),
+                ]);
                 sleep(3);
                 continue;
             }
@@ -137,5 +153,31 @@ class SafePolling implements RunningMode
                 $bot->clear();
             }
         }
+    }
+
+    /**
+     * Cek apakah exception merupakan timeout normal long-polling (cURL error 28 Operation timed out).
+     */
+    protected function isPollingOperationTimeout(Throwable $e): bool
+    {
+        $message = $e->getMessage();
+
+        return str_contains($message, 'cURL error 28')
+            && str_contains($message, 'Operation timed out');
+    }
+
+    /**
+     * Samarkan token bot Telegram dari pesan error agar tidak bocor ke log.
+     */
+    protected function sanitizeErrorMessage(string $message): string
+    {
+        $sanitized = preg_replace('/bot\d+:[A-Za-z0-9_-]+/', 'bot***', $message) ?? $message;
+        $token = config('nutgram.token');
+
+        if (is_string($token) && $token !== '') {
+            $sanitized = str_replace($token, '***', $sanitized);
+        }
+
+        return $sanitized;
     }
 }

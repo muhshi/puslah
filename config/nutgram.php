@@ -17,6 +17,7 @@ return [
         'client' => [
             'timeout' => 45,
             'connect_timeout' => 15,
+            'force_ip_resolve' => 'v4',
         ],
     ],
 

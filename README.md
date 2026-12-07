@@ -57,6 +57,9 @@ composer dev
 ### 2026-12-07
 - **Perbaikan Layout Full-Width Form Surat Tugas, Laporan Perjalanan Dinas, & Laporan Lembur (`SuratTugasResource`, `CreateBulkSuratTugas`, `LaporanPerjalananDinasResource`, `LaporanLemburResource`):**
   - Menambahkan `->columns(1)` pada `Schema` dan `->columnSpanFull()` pada setiap `Section` di form `SuratTugasResource`, `CreateBulkSuratTugas`, `LaporanPerjalananDinasResource`, dan `LaporanLemburResource` agar section kembali tampil melebar penuh (tidak terpecah menjadi 2 kolom menyamping di Filament v5).
+- **Perapian Polling & Keamanan Log Bot Telegram (`SafePolling`, `config/nutgram.php`):**
+  - Menambahkan `force_ip_resolve => 'v4'` pada konfigurasi client Guzzle di `config/nutgram.php` agar polling tidak mencoba IPv6 yang gagal terlebih dahulu.
+  - Menangani `cURL error 28: Operation timed out` pada `GuzzleException` di `SafePolling` sebagai timeout long-polling normal (tanpa spam warning `Guzzle network glitch`) serta menyamarkan token bot (`bot***`) pada seluruh pesan error log.
 
 ### 2026-12-04
 - **Sinkronisasi Profil Seamless SIPETRA ↔ DINAMIT & Perapian Tampilan Profil (`SipetraProfileSyncService`, `SsoController`, `SipetraWebhookController`, `SyncProfilesFromSipetra`, `UserProfileResource`):**
