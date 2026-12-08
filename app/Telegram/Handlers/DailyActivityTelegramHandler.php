@@ -106,6 +106,8 @@ class DailyActivityTelegramHandler
         $user = $this->getAuthenticatedUser($bot);
         if (!$user) return;
 
+        $this->sendChatActionSafe($bot, $bot->chatId(), ChatAction::TYPING);
+
         $activities = DailyActivity::query()
             ->where('user_id', $user->id)
             ->whereDate('activity_date', Carbon::today())
@@ -149,6 +151,8 @@ class DailyActivityTelegramHandler
     {
         $user = $this->getAuthenticatedUser($bot);
         if (!$user) return;
+
+        $this->sendChatActionSafe($bot, $bot->chatId(), ChatAction::TYPING);
 
         $startOfMonth = Carbon::today()->startOfMonth();
         $today = Carbon::today();
@@ -288,6 +292,8 @@ class DailyActivityTelegramHandler
         $user = $this->getAuthenticatedUser($bot);
         if (!$user) return;
 
+        $this->sendChatActionSafe($bot, $bot->chatId(), ChatAction::TYPING);
+
         $month = $this->parseMonthArgument($monthArg);
         $payload = $this->buildKipappMonthPayload($user, $month);
 
@@ -306,6 +312,8 @@ class DailyActivityTelegramHandler
     {
         $user = $this->getAuthenticatedUser($bot);
         if (!$user) return;
+
+        $this->sendChatActionSafe($bot, $bot->chatId(), ChatAction::TYPING);
 
         $payload = $this->wadahService()->formatUnassignedMessage($user);
 
@@ -491,6 +499,13 @@ class DailyActivityTelegramHandler
             return;
         }
 
+        $loadingMsgId = $this->startLoadingState(
+            bot: $bot,
+            chatId: $bot->chatId(),
+            action: ChatAction::TYPING,
+            loadingText: "⏳ _Memproses catatan & memoles laporan..._"
+        );
+
         // Parse tanggal kegiatan cerdas (hari ini atau backdate lampau)
         $activityDate = $this->resolveActivityDate($rawText);
 
@@ -545,10 +560,11 @@ class DailyActivityTelegramHandler
             });
 
             if (empty($createdDates)) {
-                $bot->sendMessage(
-                    text: "⚠️ *Rentang tanggal yang dimasukkan hanya mencakup hari libur (Sabtu/Minggu).*\nTidak ada kegiatan yang dicatat.",
-                    chat_id: $bot->chatId(),
-                    parse_mode: 'Markdown'
+                $this->editOrSendSafeMessage(
+                    bot: $bot,
+                    chatId: $bot->chatId(),
+                    messageId: $loadingMsgId,
+                    text: "⚠️ *Rentang tanggal yang dimasukkan hanya mencakup hari libur (Sabtu/Minggu).*\nTidak ada kegiatan yang dicatat."
                 );
                 return;
             }
@@ -559,15 +575,16 @@ class DailyActivityTelegramHandler
             $safeRawText = $this->escapeMd($rawText);
             $safeFormalContent = $this->escapeMd($formalContent);
 
-            $this->sendSafeMessage(
+            $this->editOrSendSafeMessage(
                 bot: $bot,
+                chatId: $bot->chatId(),
+                messageId: $loadingMsgId,
                 text: "🗓️ *Laporan Rentang Multi-Hari Berhasil Dibuat!* 🚀\n\n" .
                 "📝 *Catatan:* \"{$safeRawText}\"\n" .
                 "✨ *Narasi AI:* \"{$safeFormalContent}\"" .
                 $stBadge . $wadahBadge . "\n\n" .
                 "📅 *Tercatat untuk " . count($createdDates) . " hari kerja:*\n• {$listStr}\n\n" .
-                "✅ _Semua kegiatan berhasil dicatat di DINAMIT._",
-                chatId: $bot->chatId()
+                "✅ _Semua kegiatan berhasil dicatat di DINAMIT._"
             );
             return;
         }
@@ -595,18 +612,19 @@ class DailyActivityTelegramHandler
                 $safeRawText = $this->escapeMd($rawText);
                 $safeFormalContent = $this->escapeMd($formalContent);
 
-                $sent = $this->sendSafeMessage(
+                $sent = $this->editOrSendSafeMessage(
                     bot: $bot,
+                    chatId: $bot->chatId(),
+                    messageId: $loadingMsgId,
                     text: "📝 *Catatan Berhasil Ditambahkan ke Bukti Dukung!* 🚀\n\n" .
                     "📝 *Catatan:* \"{$safeRawText}\"\n" .
                     "✨ *Narasi AI:* \"{$safeFormalContent}\"\n" .
                     "🖼️ *Lampiran Terkait:* {$totalAtt} berkas" .
                     $dateBadge . "\n\n" .
                     "✅ _Kegiatan diperbarui otomatis di DINAMIT._",
-                    chatId: $bot->chatId(),
                     replyMarkup: $this->buildActivityReplyMarkup($user, $candidate)
                 );
-                $this->rememberBotActivityMessage($bot->chatId(), $sent, $candidate->id);
+                $this->rememberBotActivityMessage($bot->chatId(), $sent, $candidate->id, $loadingMsgId);
                 return;
             }
         }
@@ -651,18 +669,19 @@ class DailyActivityTelegramHandler
         $safeRawText = $this->escapeMd($rawText);
         $safeFormalContent = $this->escapeMd($formalContent);
 
-        $sent = $this->sendSafeMessage(
+        $sent = $this->editOrSendSafeMessage(
             bot: $bot,
+            chatId: $bot->chatId(),
+            messageId: $loadingMsgId,
             text: "✅ *Kegiatan Berhasil Dicatat & Dipoles AI!*\n\n" .
             $dateNotice . "\n\n" .
             "📝 *Catatan Kasar:*\n_{$safeRawText}_\n\n" .
             "✨ *Narasi Laporan Formal (AI):*\n*\"{$safeFormalContent}\"*" .
             $stInfo . $kipappInfo . "\n\n" .
             "💡 _Kirim foto/dokumen jika ada. Laporan Anda sudah tersimpan otomatis di DINAMIT!_",
-            chatId: $bot->chatId(),
             replyMarkup: $this->buildActivityReplyMarkup($user, $activity)
         );
-        $this->rememberBotActivityMessage($bot->chatId(), $sent, $activity->id);
+        $this->rememberBotActivityMessage($bot->chatId(), $sent, $activity->id, $loadingMsgId);
     }
 
     /**
@@ -682,12 +701,28 @@ class DailyActivityTelegramHandler
         $caption = trim($msg->caption ?? '');
         $mediaGroupId = $msg->media_group_id ?? null;
 
+        $loadingMsgId = empty($mediaGroupId)
+            ? $this->startLoadingState(
+                bot: $bot,
+                chatId: $bot->chatId(),
+                action: ChatAction::UPLOAD_PHOTO,
+                loadingText: "⏳ _Mengunduh foto, membaca GPS & memoles laporan..._"
+            )
+            : null;
+
+        if (!empty($mediaGroupId)) {
+            $this->sendChatActionSafe($bot, $bot->chatId(), ChatAction::UPLOAD_PHOTO);
+        }
+
         // Download foto dari Telegram
         $file = $bot->getFile($photo->file_id);
         if (!$file || empty($file->file_path)) {
-            $bot->sendMessage(
+            $this->editOrSendSafeMessage(
+                bot: $bot,
+                chatId: $bot->chatId(),
+                messageId: $loadingMsgId,
                 text: "⚠️ Gagal membaca data file foto dari Telegram.",
-                chat_id: $bot->chatId()
+                parseMode: null
             );
             return;
         }
@@ -724,9 +759,12 @@ class DailyActivityTelegramHandler
         }
 
         if (!file_exists($fullPath) || filesize($fullPath) === 0) {
-            $bot->sendMessage(
+            $this->editOrSendSafeMessage(
+                bot: $bot,
+                chatId: $bot->chatId(),
+                messageId: $loadingMsgId,
                 text: "⚠️ Gagal mengunduh foto dari server Telegram. Silakan coba kirim ulang.",
-                chat_id: $bot->chatId()
+                parseMode: null
             );
             return;
         }
@@ -1009,14 +1047,15 @@ class DailyActivityTelegramHandler
             $replyMarkup = $this->buildActivityReplyMarkup($user, $activity);
 
             if (empty($mediaGroupId)) {
-                // Single photo: kirim konfirmasi langsung
-                $sent = $this->sendSafeMessage(
+                // Single photo: edit pesan loading menjadi konfirmasi akhir
+                $sent = $this->editOrSendSafeMessage(
                     bot: $bot,
-                    text: $responseMsgText,
                     chatId: $bot->chatId(),
+                    messageId: $loadingMsgId,
+                    text: $responseMsgText,
                     replyMarkup: $replyMarkup
                 );
-                $this->rememberBotActivityMessage($bot->chatId(), $sent, $activity->id);
+                $this->rememberBotActivityMessage($bot->chatId(), $sent, $activity->id, $loadingMsgId);
             } else {
                 // Album (Media Group): Coba edit pesan sebelumnya agar update real-time
                 $botMsgId = $existingUpdate?->payload['response_message_id'] ?? null;
@@ -1096,12 +1135,28 @@ class DailyActivityTelegramHandler
         $originalFileName = $doc->file_name ?? ('dokumen_' . time() . '.pdf');
         $mimeType = $doc->mime_type ?? 'application/pdf';
 
+        $loadingMsgId = empty($mediaGroupId)
+            ? $this->startLoadingState(
+                bot: $bot,
+                chatId: $bot->chatId(),
+                action: ChatAction::UPLOAD_DOCUMENT,
+                loadingText: "⏳ _Mengunduh dokumen & mencatat bukti dukung..._"
+            )
+            : null;
+
+        if (!empty($mediaGroupId)) {
+            $this->sendChatActionSafe($bot, $bot->chatId(), ChatAction::UPLOAD_DOCUMENT);
+        }
+
         // Unduh berkas dokumen dari Telegram
         $file = $bot->getFile($doc->file_id);
         if (!$file || empty($file->file_path)) {
-            $bot->sendMessage(
+            $this->editOrSendSafeMessage(
+                bot: $bot,
+                chatId: $bot->chatId(),
+                messageId: $loadingMsgId,
                 text: "⚠️ Gagal membaca berkas dokumen dari Telegram. File mungkin terlalu besar (maks 20MB oleh batasan Telegram Bot API).",
-                chat_id: $bot->chatId()
+                parseMode: null
             );
             return;
         }
@@ -1138,9 +1193,12 @@ class DailyActivityTelegramHandler
         }
 
         if (!file_exists($fullPath) || filesize($fullPath) === 0) {
-            $bot->sendMessage(
+            $this->editOrSendSafeMessage(
+                bot: $bot,
+                chatId: $bot->chatId(),
+                messageId: $loadingMsgId,
                 text: "⚠️ Gagal mengunduh dokumen dari server Telegram. Silakan coba kirim ulang.",
-                chat_id: $bot->chatId()
+                parseMode: null
             );
             return;
         }
@@ -1342,13 +1400,14 @@ class DailyActivityTelegramHandler
                 $kipappBadge . "\n\n" .
                 "✅ _Tersimpan otomatis di bukti dukung DINAMIT._";
 
-            $sent = $this->sendSafeMessage(
+            $sent = $this->editOrSendSafeMessage(
                 bot: $bot,
-                text: $responseMsgText,
                 chatId: $bot->chatId(),
+                messageId: $loadingMsgId,
+                text: $responseMsgText,
                 replyMarkup: $this->buildActivityReplyMarkup($user, $activity)
             );
-            $this->rememberBotActivityMessage($bot->chatId(), $sent, $activity->id);
+            $this->rememberBotActivityMessage($bot->chatId(), $sent, $activity->id, $loadingMsgId);
 
         } finally {
             if ($albumLock) {
@@ -1407,8 +1466,14 @@ class DailyActivityTelegramHandler
             return;
         }
 
+        $loadingMsgId = null;
         try {
-            $bot->sendMessage(text: "🎙️ *Mendengarkan rekaman suara & memoles laporan dengan Gemini AI...*", chat_id: $bot->chatId(), parse_mode: 'Markdown');
+            $loadingMsgId = $this->startLoadingState(
+                bot: $bot,
+                chatId: $bot->chatId(),
+                action: ChatAction::TYPING,
+                loadingText: "🎙️ _Mendengarkan rekaman suara & memoles laporan dengan Gemini AI..._"
+            );
 
             $aiService = app(DailyActivityAiService::class);
             $mimeType = str_contains($ext, 'mp3') ? 'audio/mp3' : 'audio/ogg';
@@ -1459,23 +1524,27 @@ class DailyActivityTelegramHandler
             $safeTranscript = $this->escapeMd($rawTranscript);
             $safeFormalContent = $this->escapeMd($formalContent);
 
-            $sent = $this->sendSafeMessage(
+            $sent = $this->editOrSendSafeMessage(
                 bot: $bot,
+                chatId: $bot->chatId(),
+                messageId: $loadingMsgId,
                 text: "🎙️ *Laporan Suara Berhasil Dicatat!*\n\n" .
                 $dateNotice . "\n\n" .
                 "🗣️ *Transkrip Ucapan:*\n_{$safeTranscript}_\n\n" .
                 "✨ *Narasi Laporan Formal (AI):*\n*\"{$safeFormalContent}\"*" .
                 $stInfo . $kipappInfo . "\n\n" .
                 "✅ _Laporan kinerja harian Anda sudah otomatis tersimpan di DINAMIT!_",
-                chatId: $bot->chatId(),
                 replyMarkup: $this->buildActivityReplyMarkup($user, $activity)
             );
-            $this->rememberBotActivityMessage($bot->chatId(), $sent, $activity->id);
+            $this->rememberBotActivityMessage($bot->chatId(), $sent, $activity->id, $loadingMsgId);
         } catch (Throwable $e) {
             Log::error("Voice processing error: " . $e->getMessage());
-            $bot->sendMessage(
+            $this->editOrSendSafeMessage(
+                bot: $bot,
+                chatId: $bot->chatId(),
+                messageId: $loadingMsgId,
                 text: "⚠️ Terjadi kendala saat memproses rekaman suara dengan AI: " . $e->getMessage() . "\n\nSilakan kirimkan laporan dalam bentuk teks atau coba lagi.",
-                chat_id: $bot->chatId()
+                parseMode: null
             );
         } finally {
             if (file_exists($tempPath)) {
@@ -1506,6 +1575,13 @@ class DailyActivityTelegramHandler
 
         $bot->answerCallbackQuery(text: 'Sedang memoles narasi dengan Gemini AI...');
 
+        $loadingMsgId = $this->startLoadingState(
+            bot: $bot,
+            chatId: $bot->chatId(),
+            action: ChatAction::TYPING,
+            loadingText: "⏳ _Memoles ulang narasi dengan Gemini AI..._"
+        );
+
         try {
             $aiService = app(DailyActivityAiService::class);
             $formalized = $aiService->formalize($activity->raw_content, [
@@ -1520,18 +1596,22 @@ class DailyActivityTelegramHandler
 
             $safeFormalized = $this->escapeMd($formalized);
 
-            $this->sendSafeMessage(
+            $this->editOrSendSafeMessage(
                 bot: $bot,
+                chatId: $bot->chatId(),
+                messageId: $loadingMsgId,
                 text: "✨ *Narasi Berhasil Dipoles AI:*\n\n" .
                 "\"{$safeFormalized}\"\n\n" .
-                "✅ _Telah diperbarui pada laporan bukti dukung DINAMIT._",
-                chatId: $bot->chatId()
+                "✅ _Telah diperbarui pada laporan bukti dukung DINAMIT._"
             );
         } catch (Throwable $e) {
             Log::error('AI Polish Error via Telegram: ' . $e->getMessage());
-            $bot->sendMessage(
+            $this->editOrSendSafeMessage(
+                bot: $bot,
+                chatId: $bot->chatId(),
+                messageId: $loadingMsgId,
                 text: "⚠️ Gagal memoles narasi dengan AI: " . $e->getMessage(),
-                chat_id: $bot->chatId()
+                parseMode: null
             );
         }
     }
@@ -1808,7 +1888,7 @@ class DailyActivityTelegramHandler
     ): mixed {
         if ($messageId) {
             try {
-                return $this->editMessageSafe(
+                $edited = $this->editMessageSafe(
                     bot: $bot,
                     chatId: $chatId,
                     messageId: $messageId,
@@ -1816,6 +1896,12 @@ class DailyActivityTelegramHandler
                     parseMode: $parseMode,
                     replyMarkup: $replyMarkup
                 );
+
+                if (is_object($edited) && property_exists($edited, 'message_id')) {
+                    $edited->message_id = $messageId;
+                }
+
+                return $edited;
             } catch (Throwable $e) {
                 if (str_contains(strtolower($e->getMessage()), 'message is not modified')) {
                     return null;
@@ -1834,10 +1920,57 @@ class DailyActivityTelegramHandler
         );
     }
 
-    protected function rememberBotActivityMessage(int|string $chatId, mixed $sentMessage, int $activityId): void
+    protected function sendChatActionSafe(Nutgram $bot, int|string $chatId, ChatAction $action): void
     {
-        if ($sentMessage && !empty($sentMessage->message_id)) {
-            Cache::put("tg_msg_act_{$chatId}_{$sentMessage->message_id}", $activityId, now()->addDays(7));
+        try {
+            $bot->sendChatAction(action: $action, chat_id: $chatId);
+        } catch (Throwable $e) {
+            Log::info('Telegram sendChatAction skipped: ' . $e->getMessage());
+        }
+    }
+
+    protected function startLoadingState(
+        Nutgram $bot,
+        int|string $chatId,
+        ChatAction $action,
+        string $loadingText,
+    ): ?int {
+        $loadingMsgId = null;
+
+        try {
+            $loadingMsg = $this->sendSafeMessage(
+                bot: $bot,
+                text: $loadingText,
+                chatId: $chatId
+            );
+            $loadingMsgId = $this->resolveMessageId($loadingMsg);
+        } catch (Throwable $e) {
+            Log::info('Telegram loading placeholder skipped: ' . $e->getMessage());
+        }
+
+        $this->sendChatActionSafe($bot, $chatId, $action);
+
+        return $loadingMsgId;
+    }
+
+    protected function resolveMessageId(mixed $messageOrResult, ?int $fallbackId = null): ?int
+    {
+        if (is_object($messageOrResult) && !empty($messageOrResult->message_id)) {
+            return (int) $messageOrResult->message_id;
+        }
+
+        return $fallbackId;
+    }
+
+    protected function rememberBotActivityMessage(
+        int|string $chatId,
+        mixed $sentMessage,
+        int $activityId,
+        ?int $fallbackMessageId = null,
+    ): void {
+        $messageId = $this->resolveMessageId($sentMessage, $fallbackMessageId);
+        if ($messageId) {
+            Cache::put("tg_msg_act_{$chatId}_{$messageId}", $activityId, now()->addDays(7));
         }
     }
 

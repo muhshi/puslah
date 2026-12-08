@@ -54,6 +54,12 @@ composer dev
 
 ## Changelog
 
+### 2026-12-08
+- **Ketahanan Feedback & Indikator Loading Bot Telegram Bukti Dukung Harian (`SafePolling`, `DailyActivityTelegramHandler`):**
+  - **Pemulihan Koneksi Database & Fallback Error (`SafePolling`):** Menambahkan pengecekan/reconnect koneksi database (`SELECT 1` → `DB::reconnect()`) sebelum memproses setiap update pada daemon long-polling agar terhindar dari `MySQL server has gone away`, serta mengirim notifikasi kendala sementara ke pengguna bila terjadi exception tak terduga.
+  - **Proteksi Markdown & Fallback Plain-Text (`DailyActivityTelegramHandler`):** Menambahkan `escapeMd()`/`escapeInlineCode()` pada teks catatan, narasi AI, nama berkas, wadah, dan Surat Tugas serta helper `sendSafeMessage()`/`editOrSendSafeMessage()` yang otomatis mengirim ulang tanpa `parse_mode` jika Telegram menolak entity Markdown.
+  - **Indikator Loading Saat Proses:** Menambahkan pesan loading sementara (`⏳ _Memproses..._`) + `sendChatAction` (`typing`, `upload_photo`, `upload_document`) pada pesan teks, foto tunggal, dokumen tunggal, voice note, dan callback poles AI yang langsung di-edit menjadi balasan final (`editMessageText`), serta `ChatAction::TYPING` pada perintah `/today`, `/rekap`, `/kipapp`, dan `/belum`.
+
 ### 2026-12-07
 - **Perbaikan Layout Full-Width Form Surat Tugas, Laporan Perjalanan Dinas, & Laporan Lembur (`SuratTugasResource`, `CreateBulkSuratTugas`, `LaporanPerjalananDinasResource`, `LaporanLemburResource`):**
   - Menambahkan `->columns(1)` pada `Schema` dan `->columnSpanFull()` pada setiap `Section` di form `SuratTugasResource`, `CreateBulkSuratTugas`, `LaporanPerjalananDinasResource`, dan `LaporanLemburResource` agar section kembali tampil melebar penuh (tidak terpecah menjadi 2 kolom menyamping di Filament v5).

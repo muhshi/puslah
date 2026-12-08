@@ -95,4 +95,63 @@ class DailyActivityTelegramResilienceTest extends TestCase
         $this->assertInstanceOf(Message::class, $result);
         $this->assertSame(777, $result->message_id);
     }
+
+    public function test_text_message_shows_loading_placeholder_and_typing_then_edits_into_final_reply(): void
+    {
+        $this->mock(DailyActivityAiService::class, function ($mock) {
+            $mock->shouldReceive('formalize')->andReturn('Melaksanakan koordinasi persiapan pendataan Susenas.');
+        });
+
+        /** @var FakeNutgram $bot */
+        $bot = app(Nutgram::class);
+        $bot->willReceivePartial(['message_id' => 6101]);
+
+        $bot->hearMessage([
+            'message_id' => 2001,
+            'chat' => ['id' => 111222333, 'type' => 'private'],
+            'from' => ['id' => 111222333, 'first_name' => 'Budi'],
+            'text' => 'Koordinasi persiapan pendataan susenas',
+        ])->reply();
+
+        $activity = DailyActivity::where('user_id', $this->user->id)->first();
+        $this->assertNotNull($activity);
+        $this->assertSame($activity->id, \Illuminate\Support\Facades\Cache::get('tg_msg_act_111222333_6101'));
+
+        $history = $bot->getRequestHistory();
+        $uris = array_map(fn ($item) => (string) $item['request']->getUri(), $history);
+
+        $this->assertContains('sendMessage', $uris);
+        $this->assertContains('sendChatAction', $uris);
+        $this->assertContains('editMessageText', $uris);
+
+        $firstSend = FakeNutgram::getActualData($history[0]['request']);
+        $this->assertStringContainsString('Memproses', (string) ($firstSend['text'] ?? ''));
+
+        $actionData = FakeNutgram::getActualData($history[1]['request']);
+        $this->assertSame('typing', $actionData['action'] ?? null);
+
+        $editData = FakeNutgram::getActualData($history[2]['request']);
+        $this->assertSame(6101, (int) ($editData['message_id'] ?? 0));
+        $this->assertStringContainsString('Kegiatan Berhasil Dicatat & Dipoles AI', (string) ($editData['text'] ?? ''));
+    }
+
+    public function test_commands_send_typing_chat_action(): void
+    {
+        /** @var FakeNutgram $bot */
+        $bot = app(Nutgram::class);
+
+        $bot->hearMessage([
+            'message_id' => 2002,
+            'chat' => ['id' => 111222333, 'type' => 'private'],
+            'from' => ['id' => 111222333, 'first_name' => 'Budi'],
+            'text' => '/today',
+        ])->reply();
+
+        $history = $bot->getRequestHistory();
+        $uris = array_map(fn ($item) => (string) $item['request']->getUri(), $history);
+
+        $this->assertSame(['sendChatAction', 'sendMessage'], $uris);
+        $actionData = FakeNutgram::getActualData($history[0]['request']);
+        $this->assertSame('typing', $actionData['action'] ?? null);
+    }
 }
