@@ -44,15 +44,15 @@ class DailyActivityTelegramHandler
                 $user->telegram_auth_token = null;
                 $user->save();
 
-                $bot->sendMessage(
+                $this->sendSafeMessage(
+                    bot: $bot,
                     text: "🎉 *Akun Berhasil Terhubung!*\n\n" .
-                    "Halo *{$user->name}*, akun DINAMIT Anda telah berhasil dihubungkan dengan bot ini.\n\n" .
+                    "Halo *" . $this->escapeMd($user->name) . "*, akun DINAMIT Anda telah berhasil dihubungkan dengan bot ini.\n\n" .
                     "Mulai sekarang, Anda bisa langsung mengirimkan:\n" .
                     "📸 *Foto dokumentasi kegiatan* (bisa satu atau banyak sekaligus/album).\n" .
                     "📝 *Catatan teks kegiatan* dengan gaya bahasa santai.\n\n" .
                     "Sistem akan otomatis mendeteksi Surat Tugas aktif hari ini dan mengekstrak koordinat GPS foto Anda.",
-                    chat_id: $chatId,
-                    parse_mode: 'Markdown'
+                    chatId: $chatId
                 );
                 return;
             }
@@ -70,8 +70,9 @@ class DailyActivityTelegramHandler
         // 2. Jika tanpa token, cek apakah chat_id sudah terdaftar
         $user = User::where('telegram_chat_id', (string) $chatId)->first();
         if ($user) {
-            $bot->sendMessage(
-                text: "Halo *{$user->name}*! 👋\n" .
+            $this->sendSafeMessage(
+                bot: $bot,
+                text: "Halo *" . $this->escapeMd($user->name) . "*! 👋\n" .
                 "Bot siap menerima bukti dukung dan laporan pekerjaan Anda hari ini.\n\n" .
                 "📌 *Perintah Cepat:*\n" .
                 "/today - Lihat daftar kegiatan Anda hari ini\n" .
@@ -80,8 +81,7 @@ class DailyActivityTelegramHandler
                 "/belum - Alokasikan kegiatan yang belum masuk wadah\n" .
                 "/help - Bantuan format pelaporan\n\n" .
                 "Silakan kirimkan foto kegiatan atau ketik apa yang sedang Anda kerjakan!",
-                chat_id: $chatId,
-                parse_mode: 'Markdown'
+                chatId: $chatId
             );
             return;
         }
@@ -129,16 +129,16 @@ class DailyActivityTelegramHandler
             $no = $idx + 1;
             $fotoCount = $act->attachments->count();
             $fotoBadge = $fotoCount > 0 ? " [📷 {$fotoCount} foto]" : "";
-            $stBadge = $act->suratTugas ? " (🔖 No. " . ($act->suratTugas->nomor_surat_tugas ?: 'Draft') . ")" : "";
-            $text .= "{$no}. *{$act->final_content}*{$fotoBadge}{$stBadge}\n\n";
+            $stBadge = $act->suratTugas ? " (🔖 No. " . $this->escapeMd($act->suratTugas->nomor_surat_tugas ?: 'Draft') . ")" : "";
+            $text .= "{$no}. *" . $this->escapeMd($act->final_content) . "*{$fotoBadge}{$stBadge}\n\n";
         }
 
         $text .= "_Buka menu Bukti Dukung Harian DINAMIT ({$this->getDailyActivitiesUrl()}) untuk mengedit, menambah surat tugas, atau mengunduh laporan Word/PDF._";
 
-        $bot->sendMessage(
+        $this->sendSafeMessage(
+            bot: $bot,
             text: $text,
-            chat_id: $bot->chatId(),
-            parse_mode: 'Markdown'
+            chatId: $bot->chatId()
         );
     }
 
@@ -197,7 +197,7 @@ class DailyActivityTelegramHandler
         $monthName = $today->translatedFormat('F Y');
 
         $message = "📊 *Rekap Bukti Dukung Bulan {$monthName}*\n";
-        $message .= "Pegawai: *{$user->name}*\n\n";
+        $message .= "Pegawai: *" . $this->escapeMd($user->name) . "*\n\n";
         $message .= "📈 *Capaian:* {$filledCount} dari {$totalWorkdays} hari kerja terisi (*{$percent}%*)\n";
 
         if (empty($missingDays)) {
@@ -226,11 +226,11 @@ class DailyActivityTelegramHandler
                 )
             );
 
-        $bot->sendMessage(
+        $this->sendSafeMessage(
+            bot: $bot,
             text: $message,
-            chat_id: $bot->chatId(),
-            parse_mode: 'Markdown',
-            reply_markup: $keyboard
+            chatId: $bot->chatId(),
+            replyMarkup: $keyboard
         );
     }
 
@@ -448,7 +448,7 @@ class DailyActivityTelegramHandler
         $statusBadge = $isStamped ? "🟢 *AKTIF* (Foto otomatis distempel)" : "🔴 *NONAKTIF* (Foto asli tanpa stempel)";
 
         $text = "⚙️ *Pengaturan Stempel Foto Bukti Dukung*\n\n" .
-            "Pegawai: *{$user->name}*\n" .
+            "Pegawai: *" . $this->escapeMd($user->name) . "*\n" .
             "Status Stempel: {$statusBadge}\n" .
             "Posisi Stempel: *{$posLabel}*\n\n" .
             "📌 *Perintah Cepat:*\n" .
@@ -554,18 +554,20 @@ class DailyActivityTelegramHandler
             }
 
             $listStr = implode("\n• ", $createdDates);
-            $stBadge = $activeSt ? "\n🔖 *Terkait ST:* No. " . ($activeSt->nomor_surat_tugas ?: 'DRAFT') : "";
-            $wadahBadge = $sharedReports->isNotEmpty() ? "\n📁 *Wadah KIPAPP:* " . $sharedReports->pluck('title')->implode(', ') : "";
+            $stBadge = $activeSt ? "\n🔖 *Terkait ST:* No. " . $this->escapeMd($activeSt->nomor_surat_tugas ?: 'DRAFT') : "";
+            $wadahBadge = $sharedReports->isNotEmpty() ? "\n📁 *Wadah KIPAPP:* " . $this->escapeMd($sharedReports->pluck('title')->implode(', ')) : "";
+            $safeRawText = $this->escapeMd($rawText);
+            $safeFormalContent = $this->escapeMd($formalContent);
 
-            $bot->sendMessage(
+            $this->sendSafeMessage(
+                bot: $bot,
                 text: "🗓️ *Laporan Rentang Multi-Hari Berhasil Dibuat!* 🚀\n\n" .
-                "📝 *Catatan:* \"{$rawText}\"\n" .
-                "✨ *Narasi AI:* \"{$formalContent}\"" .
+                "📝 *Catatan:* \"{$safeRawText}\"\n" .
+                "✨ *Narasi AI:* \"{$safeFormalContent}\"" .
                 $stBadge . $wadahBadge . "\n\n" .
                 "📅 *Tercatat untuk " . count($createdDates) . " hari kerja:*\n• {$listStr}\n\n" .
                 "✅ _Semua kegiatan berhasil dicatat di DINAMIT._",
-                chat_id: $bot->chatId(),
-                parse_mode: 'Markdown'
+                chatId: $bot->chatId()
             );
             return;
         }
@@ -590,17 +592,19 @@ class DailyActivityTelegramHandler
 
                 $totalAtt = $candidate->attachments()->count();
                 $dateBadge = "\n📅 *Tanggal Kegiatan:* " . $candidate->activity_date->translatedFormat('l, d F Y') . (!$candidate->activity_date->isToday() ? " _(Backdate)_" : "");
+                $safeRawText = $this->escapeMd($rawText);
+                $safeFormalContent = $this->escapeMd($formalContent);
 
-                $sent = $bot->sendMessage(
+                $sent = $this->sendSafeMessage(
+                    bot: $bot,
                     text: "📝 *Catatan Berhasil Ditambahkan ke Bukti Dukung!* 🚀\n\n" .
-                    "📝 *Catatan:* \"{$rawText}\"\n" .
-                    "✨ *Narasi AI:* \"{$formalContent}\"\n" .
+                    "📝 *Catatan:* \"{$safeRawText}\"\n" .
+                    "✨ *Narasi AI:* \"{$safeFormalContent}\"\n" .
                     "🖼️ *Lampiran Terkait:* {$totalAtt} berkas" .
                     $dateBadge . "\n\n" .
                     "✅ _Kegiatan diperbarui otomatis di DINAMIT._",
-                    chat_id: $bot->chatId(),
-                    parse_mode: 'Markdown',
-                    reply_markup: $this->buildActivityReplyMarkup($user, $candidate)
+                    chatId: $bot->chatId(),
+                    replyMarkup: $this->buildActivityReplyMarkup($user, $candidate)
                 );
                 $this->rememberBotActivityMessage($bot->chatId(), $sent, $candidate->id);
                 return;
@@ -633,27 +637,30 @@ class DailyActivityTelegramHandler
 
         $stInfo = "";
         if ($activeSt) {
-            $stNo = $activeSt->nomor_surat_tugas ?: 'DRAFT';
-            $stTujuan = $activeSt->keperluan ?: $activeSt->tempat_tugas ?: 'Penugasan Lapangan';
+            $stNo = $this->escapeMd($activeSt->nomor_surat_tugas ?: 'DRAFT');
+            $stTujuan = $this->escapeMd($activeSt->keperluan ?: $activeSt->tempat_tugas ?: 'Penugasan Lapangan');
             $stInfo = "\n🔖 *Terkait ST:* No. {$stNo} ({$stTujuan})";
         }
 
         $kipappInfo = "";
         if ($sharedReports->isNotEmpty()) {
-            $wadahNames = $sharedReports->pluck('title')->implode(', ');
+            $wadahNames = $this->escapeMd($sharedReports->pluck('title')->implode(', '));
             $kipappInfo = "\n📁 *Wadah KIPAPP:* {$wadahNames}";
         }
 
-        $sent = $bot->sendMessage(
+        $safeRawText = $this->escapeMd($rawText);
+        $safeFormalContent = $this->escapeMd($formalContent);
+
+        $sent = $this->sendSafeMessage(
+            bot: $bot,
             text: "✅ *Kegiatan Berhasil Dicatat & Dipoles AI!*\n\n" .
             $dateNotice . "\n\n" .
-            "📝 *Catatan Kasar:*\n_{$rawText}_\n\n" .
-            "✨ *Narasi Laporan Formal (AI):*\n*\"{$formalContent}\"*" .
+            "📝 *Catatan Kasar:*\n_{$safeRawText}_\n\n" .
+            "✨ *Narasi Laporan Formal (AI):*\n*\"{$safeFormalContent}\"*" .
             $stInfo . $kipappInfo . "\n\n" .
             "💡 _Kirim foto/dokumen jika ada. Laporan Anda sudah tersimpan otomatis di DINAMIT!_",
-            chat_id: $bot->chatId(),
-            parse_mode: 'Markdown',
-            reply_markup: $this->buildActivityReplyMarkup($user, $activity)
+            chatId: $bot->chatId(),
+            replyMarkup: $this->buildActivityReplyMarkup($user, $activity)
         );
         $this->rememberBotActivityMessage($bot->chatId(), $sent, $activity->id);
     }
@@ -950,7 +957,7 @@ class DailyActivityTelegramHandler
 
             $stBadge = "";
             if ($activity->suratTugas) {
-                $stNo = $activity->suratTugas->nomor_surat_tugas ?: 'DRAFT';
+                $stNo = $this->escapeMd($activity->suratTugas->nomor_surat_tugas ?: 'DRAFT');
                 $stBadge = "\n🔖 *Terkait ST:* No. {$stNo}";
             }
 
@@ -960,7 +967,7 @@ class DailyActivityTelegramHandler
                 $allReports = collect([$activity->sharedWorkReport]);
             }
             if ($allReports->isNotEmpty()) {
-                $wadahList = $allReports->pluck('title')->implode(', ');
+                $wadahList = $this->escapeMd($allReports->pluck('title')->implode(', '));
                 $kipappBadge = "\n📁 *Wadah KIPAPP:* {$wadahList}";
             }
 
@@ -968,16 +975,20 @@ class DailyActivityTelegramHandler
             if (!$isDefaultOffice) {
                 $gpsBadge = "\n📍 *GPS Terdeteksi:* `{$latitude}, {$longitude}`";
             } else {
-                $gpsBadge = "\n📍 *GPS:* `{$latitude}, {$longitude}` _(Default Kantor: {$officeCoords['name']})_";
+                $safeOfficeName = $this->escapeMd($officeCoords['name'] ?? 'BPS Kabupaten Demak');
+                $gpsBadge = "\n📍 *GPS:* `{$latitude}, {$longitude}` _(Default Kantor: {$safeOfficeName})_";
             }
 
             $timeBadge = "\n🕒 *Waktu:* " . $capturedAt->translatedFormat('d M Y H:i') . " WIB";
 
             $captionInfo = "";
             if (!empty($activity->raw_content) && $activity->raw_content !== 'Dokumentasi kegiatan') {
-                $captionInfo = "\n📝 *Catatan:* \"{$activity->raw_content}\"\n✨ *Narasi AI:* \"{$activity->final_content}\"\n";
+                $safeRaw = $this->escapeMd($activity->raw_content);
+                $safeFinal = $this->escapeMd($activity->final_content);
+                $captionInfo = "\n📝 *Catatan:* \"{$safeRaw}\"\n✨ *Narasi AI:* \"{$safeFinal}\"\n";
             } else {
-                $captionInfo = "\n📝 *Kegiatan:* {$activity->final_content}\n";
+                $safeFinal = $this->escapeMd($activity->final_content);
+                $captionInfo = "\n📝 *Kegiatan:* {$safeFinal}\n";
             }
 
             $dateBadge = "\n📅 *Tanggal Kegiatan:* " . $activity->activity_date->translatedFormat('l, d F Y') . (!$activity->activity_date->isToday() ? " _(Backdate)_" : "");
@@ -999,11 +1010,11 @@ class DailyActivityTelegramHandler
 
             if (empty($mediaGroupId)) {
                 // Single photo: kirim konfirmasi langsung
-                $sent = $bot->sendMessage(
+                $sent = $this->sendSafeMessage(
+                    bot: $bot,
                     text: $responseMsgText,
-                    chat_id: $bot->chatId(),
-                    parse_mode: 'Markdown',
-                    reply_markup: $replyMarkup
+                    chatId: $bot->chatId(),
+                    replyMarkup: $replyMarkup
                 );
                 $this->rememberBotActivityMessage($bot->chatId(), $sent, $activity->id);
             } else {
@@ -1013,12 +1024,12 @@ class DailyActivityTelegramHandler
 
                 if ($botMsgId) {
                     try {
-                        $bot->editMessageText(
+                        $this->editMessageSafe(
+                            bot: $bot,
+                            chatId: $bot->chatId(),
+                            messageId: (int) $botMsgId,
                             text: $responseMsgText,
-                            chat_id: $bot->chatId(),
-                            message_id: (int) $botMsgId,
-                            parse_mode: 'Markdown',
-                            reply_markup: $replyMarkup
+                            replyMarkup: $replyMarkup
                         );
                         Cache::put("tg_msg_act_{$bot->chatId()}_{$botMsgId}", $activity->id, now()->addDays(7));
                         $edited = true;
@@ -1029,11 +1040,11 @@ class DailyActivityTelegramHandler
 
                 // Jika belum diedit (misal foto pertama dari album, atau editMessageText gagal):
                 if (!$edited && $totalPhotos === 1) {
-                    $sent = $bot->sendMessage(
+                    $sent = $this->sendSafeMessage(
+                        bot: $bot,
                         text: $responseMsgText,
-                        chat_id: $bot->chatId(),
-                        parse_mode: 'Markdown',
-                        reply_markup: $replyMarkup
+                        chatId: $bot->chatId(),
+                        replyMarkup: $replyMarkup
                     );
                     $this->rememberBotActivityMessage($bot->chatId(), $sent, $activity->id);
                     if ($sent && $existingUpdate) {
@@ -1043,11 +1054,11 @@ class DailyActivityTelegramHandler
                     }
                 } elseif (!$edited && $totalPhotos > 1) {
                     // Jika edit gagal dan foto bertambah, kirim notifikasi pembaruan lampiran
-                    $sent = $bot->sendMessage(
+                    $sent = $this->sendSafeMessage(
+                        bot: $bot,
                         text: $responseMsgText,
-                        chat_id: $bot->chatId(),
-                        parse_mode: 'Markdown',
-                        reply_markup: $replyMarkup
+                        chatId: $bot->chatId(),
+                        replyMarkup: $replyMarkup
                     );
                     $this->rememberBotActivityMessage($bot->chatId(), $sent, $activity->id);
                     if ($sent && $existingUpdate) {
@@ -1291,7 +1302,7 @@ class DailyActivityTelegramHandler
 
             $stBadge = "";
             if ($activity->suratTugas) {
-                $stNo = $activity->suratTugas->nomor_surat_tugas ?: 'DRAFT';
+                $stNo = $this->escapeMd($activity->suratTugas->nomor_surat_tugas ?: 'DRAFT');
                 $stBadge = "\n🔖 *Terkait ST:* No. {$stNo}";
             }
 
@@ -1301,7 +1312,7 @@ class DailyActivityTelegramHandler
                 $allReports = collect([$activity->sharedWorkReport]);
             }
             if ($allReports->isNotEmpty()) {
-                $wadahList = $allReports->pluck('title')->implode(', ');
+                $wadahList = $this->escapeMd($allReports->pluck('title')->implode(', '));
                 $kipappBadge = "\n📁 *Wadah KIPAPP:* {$wadahList}";
             }
 
@@ -1309,29 +1320,33 @@ class DailyActivityTelegramHandler
 
             $captionInfo = "";
             if (!empty($activity->raw_content) && !str_starts_with($activity->raw_content, 'Dokumen kegiatan:')) {
-                $captionInfo = "\n📝 *Catatan:* \"{$activity->raw_content}\"\n✨ *Narasi AI:* \"{$activity->final_content}\"\n";
+                $safeRaw = $this->escapeMd($activity->raw_content);
+                $safeFinal = $this->escapeMd($activity->final_content);
+                $captionInfo = "\n📝 *Catatan:* \"{$safeRaw}\"\n✨ *Narasi AI:* \"{$safeFinal}\"\n";
             } else {
-                $captionInfo = "\n📝 *Kegiatan:* {$activity->final_content}\n";
+                $safeFinal = $this->escapeMd($activity->final_content);
+                $captionInfo = "\n📝 *Kegiatan:* {$safeFinal}\n";
             }
 
             $headerTitle = $isMergedWithExisting
                 ? "📎 *Dokumen Berhasil Ditambahkan ke Bukti Dukung!*"
                 : "📄 *Dokumen Berhasil Disimpan!*";
 
+            $safeFileName = $this->escapeInlineCode($originalFileName);
             $responseMsgText = "{$headerTitle}\n" .
                 $captionInfo .
-                "📎 *Nama Berkas:* `{$originalFileName}`\n" .
+                "📎 *Nama Berkas:* `{$safeFileName}`\n" .
                 "🖼️ *Total Lampiran:* {$totalAttachments} berkas" .
                 $dateBadge .
                 $stBadge .
                 $kipappBadge . "\n\n" .
                 "✅ _Tersimpan otomatis di bukti dukung DINAMIT._";
 
-            $sent = $bot->sendMessage(
+            $sent = $this->sendSafeMessage(
+                bot: $bot,
                 text: $responseMsgText,
-                chat_id: $bot->chatId(),
-                parse_mode: 'Markdown',
-                reply_markup: $this->buildActivityReplyMarkup($user, $activity)
+                chatId: $bot->chatId(),
+                replyMarkup: $this->buildActivityReplyMarkup($user, $activity)
             );
             $this->rememberBotActivityMessage($bot->chatId(), $sent, $activity->id);
 
@@ -1431,26 +1446,29 @@ class DailyActivityTelegramHandler
 
             $stInfo = "";
             if ($activeSt) {
-                $stNo = $activeSt->nomor_surat_tugas ?: 'DRAFT';
+                $stNo = $this->escapeMd($activeSt->nomor_surat_tugas ?: 'DRAFT');
                 $stInfo = "\n🔖 *Terkait ST:* No. {$stNo}";
             }
 
             $kipappInfo = "";
             if ($sharedReports->isNotEmpty()) {
-                $wadahNames = $sharedReports->pluck('title')->implode(', ');
+                $wadahNames = $this->escapeMd($sharedReports->pluck('title')->implode(', '));
                 $kipappInfo = "\n📁 *Wadah KIPAPP:* {$wadahNames}";
             }
 
-            $sent = $bot->sendMessage(
+            $safeTranscript = $this->escapeMd($rawTranscript);
+            $safeFormalContent = $this->escapeMd($formalContent);
+
+            $sent = $this->sendSafeMessage(
+                bot: $bot,
                 text: "🎙️ *Laporan Suara Berhasil Dicatat!*\n\n" .
                 $dateNotice . "\n\n" .
-                "🗣️ *Transkrip Ucapan:*\n_{$rawTranscript}_\n\n" .
-                "✨ *Narasi Laporan Formal (AI):*\n*\"{$formalContent}\"*" .
+                "🗣️ *Transkrip Ucapan:*\n_{$safeTranscript}_\n\n" .
+                "✨ *Narasi Laporan Formal (AI):*\n*\"{$safeFormalContent}\"*" .
                 $stInfo . $kipappInfo . "\n\n" .
                 "✅ _Laporan kinerja harian Anda sudah otomatis tersimpan di DINAMIT!_",
-                chat_id: $bot->chatId(),
-                parse_mode: 'Markdown',
-                reply_markup: $this->buildActivityReplyMarkup($user, $activity)
+                chatId: $bot->chatId(),
+                replyMarkup: $this->buildActivityReplyMarkup($user, $activity)
             );
             $this->rememberBotActivityMessage($bot->chatId(), $sent, $activity->id);
         } catch (Throwable $e) {
@@ -1500,12 +1518,14 @@ class DailyActivityTelegramHandler
                 'final_content' => $formalized,
             ]);
 
-            $bot->sendMessage(
+            $safeFormalized = $this->escapeMd($formalized);
+
+            $this->sendSafeMessage(
+                bot: $bot,
                 text: "✨ *Narasi Berhasil Dipoles AI:*\n\n" .
-                "\"{$formalized}\"\n\n" .
+                "\"{$safeFormalized}\"\n\n" .
                 "✅ _Telah diperbarui pada laporan bukti dukung DINAMIT._",
-                chat_id: $bot->chatId(),
-                parse_mode: 'Markdown'
+                chatId: $bot->chatId()
             );
         } catch (Throwable $e) {
             Log::error('AI Polish Error via Telegram: ' . $e->getMessage());
@@ -1688,6 +1708,130 @@ class DailyActivityTelegramHandler
     protected function wadahService(): TelegramWadahService
     {
         return app(TelegramWadahService::class);
+    }
+
+    protected function escapeMd(?string $text): string
+    {
+        return $this->wadahService()->escapeMarkdown((string) $text);
+    }
+
+    protected function escapeInlineCode(?string $text): string
+    {
+        return str_replace('`', "'", (string) $text);
+    }
+
+    protected function isMarkdownParseException(Throwable $e): bool
+    {
+        $msg = strtolower($e->getMessage());
+
+        return str_contains($msg, 'parse entities')
+            || str_contains($msg, "can't find end of the entity");
+    }
+
+    protected function stripMarkdownForPlainFallback(string $text): string
+    {
+        $unescaped = str_replace(['\\_', '\\*', '\\`', '\\['], ['_', '*', '`', '['], $text);
+
+        return str_replace(['*', '_', '`'], '', $unescaped);
+    }
+
+    protected function sendSafeMessage(
+        Nutgram $bot,
+        string $text,
+        int|string $chatId,
+        ?string $parseMode = 'Markdown',
+        mixed $replyMarkup = null,
+    ): mixed {
+        try {
+            return $bot->sendMessage(
+                text: $text,
+                chat_id: $chatId,
+                parse_mode: $parseMode,
+                reply_markup: $replyMarkup
+            );
+        } catch (Throwable $e) {
+            if ($parseMode !== null && $this->isMarkdownParseException($e)) {
+                Log::warning('Telegram Markdown parse fallback triggered on sendMessage: ' . $e->getMessage());
+
+                return $bot->sendMessage(
+                    text: $this->stripMarkdownForPlainFallback($text),
+                    chat_id: $chatId,
+                    parse_mode: null,
+                    reply_markup: $replyMarkup
+                );
+            }
+
+            throw $e;
+        }
+    }
+
+    protected function editMessageSafe(
+        Nutgram $bot,
+        int|string $chatId,
+        int $messageId,
+        string $text,
+        ?string $parseMode = 'Markdown',
+        mixed $replyMarkup = null,
+    ): mixed {
+        try {
+            return $bot->editMessageText(
+                text: $text,
+                chat_id: $chatId,
+                message_id: $messageId,
+                parse_mode: $parseMode,
+                reply_markup: $replyMarkup
+            );
+        } catch (Throwable $e) {
+            if ($parseMode !== null && $this->isMarkdownParseException($e)) {
+                Log::warning('Telegram Markdown parse fallback triggered on editMessageText: ' . $e->getMessage());
+
+                return $bot->editMessageText(
+                    text: $this->stripMarkdownForPlainFallback($text),
+                    chat_id: $chatId,
+                    message_id: $messageId,
+                    parse_mode: null,
+                    reply_markup: $replyMarkup
+                );
+            }
+
+            throw $e;
+        }
+    }
+
+    protected function editOrSendSafeMessage(
+        Nutgram $bot,
+        int|string $chatId,
+        ?int $messageId,
+        string $text,
+        ?string $parseMode = 'Markdown',
+        mixed $replyMarkup = null,
+    ): mixed {
+        if ($messageId) {
+            try {
+                return $this->editMessageSafe(
+                    bot: $bot,
+                    chatId: $chatId,
+                    messageId: $messageId,
+                    text: $text,
+                    parseMode: $parseMode,
+                    replyMarkup: $replyMarkup
+                );
+            } catch (Throwable $e) {
+                if (str_contains(strtolower($e->getMessage()), 'message is not modified')) {
+                    return null;
+                }
+
+                Log::info('Telegram editOrSend fallback to sendMessage: ' . $e->getMessage());
+            }
+        }
+
+        return $this->sendSafeMessage(
+            bot: $bot,
+            text: $text,
+            chatId: $chatId,
+            parseMode: $parseMode,
+            replyMarkup: $replyMarkup
+        );
     }
 
     protected function rememberBotActivityMessage(int|string $chatId, mixed $sentMessage, int $activityId): void
