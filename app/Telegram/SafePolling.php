@@ -6,6 +6,7 @@ use GuzzleHttp\Exception\ConnectException;
 use GuzzleHttp\Exception\GuzzleException;
 use GuzzleHttp\Exception\RequestException;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use RuntimeException;
 use SergiX44\Nutgram\Nutgram;
@@ -141,17 +142,55 @@ class SafePolling implements RunningMode
     {
         foreach ($updates as $update) {
             try {
+                $this->ensureDatabaseConnection();
                 $bot->processUpdate($update);
             } catch (Throwable $e) {
-                $err = "Telegram update processing error: " . $e->getMessage();
+                $err = "Telegram update processing error: " . $this->sanitizeErrorMessage($e->getMessage());
                 fwrite(self::$STDERR ?? STDERR, "{$err}\n");
                 Log::error($err, [
                     'update_id' => $update->update_id ?? null,
-                    'trace' => $e->getTraceAsString(),
+                    'trace' => $this->sanitizeErrorMessage($e->getTraceAsString()),
                 ]);
+                $this->notifyUpdateProcessingError($bot, $update);
             } finally {
                 $bot->clear();
             }
+        }
+    }
+
+    /**
+     * Pastikan koneksi database masih aktif sebelum memproses update pada proses CLI long-running.
+     */
+    protected function ensureDatabaseConnection(): void
+    {
+        try {
+            DB::connection()->select('SELECT 1');
+        } catch (Throwable $e) {
+            try {
+                DB::reconnect();
+            } catch (Throwable $reconnectError) {
+                Log::warning('Telegram SafePolling DB reconnect warning: ' . $this->sanitizeErrorMessage($reconnectError->getMessage()));
+            }
+        }
+    }
+
+    /**
+     * Kirim pesan fallback ke pengguna saat handler update mengalami error tak terduga.
+     */
+    protected function notifyUpdateProcessingError(Nutgram $bot, Update $update): void
+    {
+        $chatId = $update->getChat()?->id;
+        if (!$chatId) {
+            return;
+        }
+
+        try {
+            $bot->sendMessage(
+                text: "⚠️ Maaf, terjadi kendala sementara saat memproses pesan Anda. Silakan coba kirim ulang beberapa saat lagi.",
+                chat_id: $chatId
+            );
+        } catch (Throwable $notifyError) {
+            Log::warning('Telegram SafePolling error feedback failed: ' . $this->sanitizeErrorMessage($notifyError->getMessage()));
         }
     }
 
