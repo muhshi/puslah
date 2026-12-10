@@ -9,6 +9,7 @@ use App\Models\Survey;
 use App\Models\SurveyUser;
 use App\Models\User;
 use App\Settings\SystemSettings;
+use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Gate;
@@ -72,12 +73,19 @@ class SuratTugasBulkLampiranTest extends TestCase
             ->set('data.mitra_user_ids', [$dummy->id])
             ->assertActionMounted('selectLampiranUsers')
             ->setActionData([
-                'lampiran_user_ids' => [$mitra2->id, $mitra1->id],
+                'lampiran_mitra_user_ids' => [$mitra2->id, $mitra1->id],
+                'lampiran_organik_user_ids' => [],
                 'jabatan_lampiran' => 'Petugas Lapangan',
             ])
             ->callMountedAction()
             ->assertSet('data.lampiran_user_ids', [$mitra2->id, $mitra1->id])
             ->assertSet('data.jabatan_lampiran', 'Petugas Lapangan')
+            // Re-opening via the "Ubah Daftar Lampiran" button mounts its own modal directly and updates Organik + Mitra
+            ->callAction(TestAction::make('editLampiranUsers')->schemaComponent(true), data: [
+                'lampiran_mitra_user_ids' => [$mitra2->id, $mitra1->id],
+                'lampiran_organik_user_ids' => [],
+                'jabatan_lampiran' => 'Petugas Lapangan',
+            ])
             // Even if Terlampir is also checked in Organik alongside Organik Satu, Terlampir only creates 1 ST
             ->set('data.pegawai_bps_user_ids', [$dummy->id, $organik->id])
             ->set('data.keperluan', 'Coba Lampiran')
@@ -114,16 +122,19 @@ class SuratTugasBulkLampiranTest extends TestCase
             SurveyUser::create(['survey_id' => $survey2->id, 'user_id' => $u->id]);
         }
 
-        // 1. Fails when Terlampir selected with 0 lampiran_user_ids
+        // 1. Fails modal validation when both Mitra and Organik lists are empty, and create() blocks empty lampiran
         Livewire::test(CreateBulkSuratTugas::class)
             ->set('data.survey_id', $survey1->id)
             ->set('data.mitra_user_ids', [$dummy->id])
             ->assertActionMounted('selectLampiranUsers')
             ->setActionData([
-                'lampiran_user_ids' => [],
+                'lampiran_mitra_user_ids' => [],
+                'lampiran_organik_user_ids' => [],
                 'jabatan_lampiran' => 'Petugas Lapangan',
             ])
             ->callMountedAction()
+            ->assertHasActionErrors(['lampiran_mitra_user_ids'])
+            ->unmountAction()
             ->set('data.lampiran_user_ids', [])
             ->set('data.keperluan', 'Susenas')
             ->set('data.tanggal', '2026-12-10')

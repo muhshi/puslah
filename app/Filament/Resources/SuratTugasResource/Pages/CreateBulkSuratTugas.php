@@ -12,6 +12,7 @@ use App\Models\UserProfile;
 use App\Services\SuratTugasNumberingService;
 use App\Settings\SystemSettings;
 use Carbon\Carbon;
+use Closure;
 use Exception;
 use Filament\Actions\Action;
 use Filament\Forms\Components\CheckboxList;
@@ -228,11 +229,10 @@ class CreateBulkSuratTugas extends Page implements HasForms
                                     }),
 
                                 Actions::make([
-                                    Action::make('open_lampiran_modal')
+                                    $this->buildSelectLampiranAction('editLampiranUsers')
                                         ->label(fn (Get $get) => count($get('lampiran_user_ids') ?? []) > 0 ? 'Ubah Daftar Lampiran' : 'Pilih Petugas Lampiran')
                                         ->icon('heroicon-o-users')
-                                        ->color('primary')
-                                        ->action(fn () => $this->mountAction('selectLampiranUsers')),
+                                        ->color('primary'),
                                 ]),
                             ]),
                     ])->columns(2),
@@ -399,24 +399,64 @@ class CreateBulkSuratTugas extends Page implements HasForms
 
     public function selectLampiranUsersAction(): Action
     {
-        return Action::make('selectLampiranUsers')
-            ->modalHeading('Pilih Daftar Petugas Lampiran')
-            ->modalDescription('Centang pegawai/mitra yang akan dicantumkan di halaman lampiran Surat Tugas.')
-            ->modalSubmitActionLabel('Simpan Daftar Lampiran')
-            ->modalWidth('2xl')
-            ->schema([
-                CheckboxList::make('lampiran_user_ids')
-                    ->label('Daftar Petugas Lampiran')
-                    ->options(function () {
-                        $surveyId = $this->data['survey_id'] ?? null;
+        return $this->buildSelectLampiranAction('selectLampiranUsers');
+    }
 
-                        return SuratTugasFormFactory::getLampiranParticipantOptions($surveyId ? (int) $surveyId : null);
-                    })
-                    ->searchable()
-                    ->bulkToggleable()
-                    ->columns(2)
-                    ->required()
-                    ->default(fn () => $this->data['lampiran_user_ids'] ?? []),
+    protected function buildSelectLampiranAction(string $name): Action
+    {
+        return Action::make($name)
+            ->modalHeading('Pilih Daftar Petugas Lampiran')
+            ->modalDescription('Centang pegawai organik dan/atau mitra yang akan dicantumkan di halaman lampiran Surat Tugas.')
+            ->modalSubmitActionLabel('Simpan Daftar Lampiran')
+            ->modalWidth('4xl')
+            ->schema([
+                Group::make([
+                    CheckboxList::make('lampiran_mitra_user_ids')
+                        ->label('Pegawai Mitra')
+                        ->options(function (): array {
+                            $surveyId = $this->data['survey_id'] ?? null;
+
+                            return SuratTugasFormFactory::getLampiranParticipantOptions($surveyId ? (int) $surveyId : null, userRole: 'Mitra');
+                        })
+                        ->searchable()
+                        ->bulkToggleable()
+                        ->columns(1)
+                        ->default(function (): array {
+                            $surveyId = $this->data['survey_id'] ?? null;
+                            $mitraIds = array_keys(SuratTugasFormFactory::getLampiranParticipantOptions($surveyId ? (int) $surveyId : null, userRole: 'Mitra'));
+                            $selected = array_map('intval', $this->data['lampiran_user_ids'] ?? []);
+
+                            return array_values(array_intersect($selected, $mitraIds));
+                        })
+                        ->rules([
+                            fn (Get $get) => function (string $attribute, mixed $value, Closure $fail) use ($get): void {
+                                if (empty($value) && empty($get('lampiran_organik_user_ids'))) {
+                                    $fail('Pilih minimal 1 petugas dari Pegawai Mitra atau Pegawai Organik.');
+                                }
+                            },
+                        ])
+                        ->helperText('Centang peserta Mitra (bisa klik Pilih Semua untuk Mitra saja).'),
+
+                    CheckboxList::make('lampiran_organik_user_ids')
+                        ->label('Pegawai Organik')
+                        ->options(function (): array {
+                            $surveyId = $this->data['survey_id'] ?? null;
+
+                            return SuratTugasFormFactory::getLampiranParticipantOptions($surveyId ? (int) $surveyId : null, userRole: 'Organik');
+                        })
+                        ->searchable()
+                        ->bulkToggleable()
+                        ->columns(1)
+                        ->default(function (): array {
+                            $surveyId = $this->data['survey_id'] ?? null;
+                            $organikIds = array_keys(SuratTugasFormFactory::getLampiranParticipantOptions($surveyId ? (int) $surveyId : null, userRole: 'Organik'));
+                            $selected = array_map('intval', $this->data['lampiran_user_ids'] ?? []);
+
+                            return array_values(array_intersect($selected, $organikIds));
+                        })
+                        ->helperText('Centang peserta Organik (bisa klik Pilih Semua untuk Organik saja).'),
+                ])->columns(2),
+
                 TextInput::make('jabatan_lampiran')
                     ->label('Bertugas Sebagai (Kolom Tabel Lampiran)')
                     ->default(function () {
@@ -431,7 +471,12 @@ class CreateBulkSuratTugas extends Page implements HasForms
                     ->helperText('Ditampilkan di kolom "BERTUGAS SEBAGAI" pada lampiran PDF dan halaman verifikasi QR.'),
             ])
             ->action(function (array $data): void {
-                $this->data['lampiran_user_ids'] = collect($data['lampiran_user_ids'] ?? [])
+                $merged = array_merge(
+                    $data['lampiran_mitra_user_ids'] ?? [],
+                    $data['lampiran_organik_user_ids'] ?? []
+                );
+
+                $this->data['lampiran_user_ids'] = collect($merged)
                     ->filter(fn (mixed $id): bool => is_scalar($id) && (int) $id > 0)
                     ->map(fn (mixed $id): int => (int) $id)
                     ->unique()

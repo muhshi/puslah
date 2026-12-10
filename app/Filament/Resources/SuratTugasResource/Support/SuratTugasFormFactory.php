@@ -266,15 +266,16 @@ class SuratTugasFormFactory
      *
      * @return array<int, string>
      */
-    public static function getLampiranParticipantOptions(?int $surveyId, ?int $excludeSuratTugasId = null): array
+    public static function getLampiranParticipantOptions(?int $surveyId, ?int $excludeSuratTugasId = null, ?string $userRole = null): array
     {
         if (! $surveyId) {
             return User::with('profile')
                 ->whereRaw('LOWER(name) NOT LIKE ?', ['%terlampir%'])
                 ->whereRaw('LOWER(name) NOT LIKE ?', ['%lampiran%'])
+                ->when($userRole !== null, fn ($q) => $q->whereHas('roles', fn ($rq) => $rq->where('name', $userRole)))
                 ->get()
                 ->mapWithKeys(function (User $user): array {
-                    $jabatan = $user->profile->jabatan ?? '-';
+                    $jabatan = $user->profile?->jabatan ?? '-';
 
                     return [$user->id => "{$user->name} ({$jabatan})"];
                 })
@@ -287,6 +288,10 @@ class SuratTugasFormFactory
                 $uq->whereRaw('LOWER(name) NOT LIKE ?', ['%terlampir%'])
                     ->whereRaw('LOWER(name) NOT LIKE ?', ['%lampiran%']);
             });
+
+        if ($userRole !== null) {
+            $query->whereHas('user.roles', fn ($q) => $q->where('name', $userRole));
+        }
 
         if ($survey && ! $survey->is_multiple) {
             self::applyUnassignedSurveyConstraint($query, $surveyId, $excludeSuratTugasId);
