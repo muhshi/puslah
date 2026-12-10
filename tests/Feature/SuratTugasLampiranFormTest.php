@@ -151,6 +151,25 @@ class SuratTugasLampiranFormTest extends TestCase
             ->assertHasNoFormErrors();
 
         $this->assertCount(0, $st->fresh()->lampiranUsers);
+
+        // Switching a regular SuratTugas to Terlampir requires lampiran_user_ids
+        Livewire::test(EditSuratTugas::class, ['record' => $st->getRouteKey()])
+            ->fillForm([
+                'user_id' => $dummy->id,
+                'lampiran_user_ids' => [],
+            ])
+            ->call('save')
+            ->assertHasFormErrors(['lampiran_user_ids' => 'required']);
+
+        Livewire::test(EditSuratTugas::class, ['record' => $st->getRouteKey()])
+            ->fillForm([
+                'user_id' => $dummy->id,
+                'lampiran_user_ids' => [$mitra2->id],
+            ])
+            ->call('save')
+            ->assertHasNoFormErrors();
+
+        $this->assertSame([$mitra2->id], $st->fresh()->lampiranUsers->pluck('id')->all());
     }
 
     public function test_legacy_terlampir_without_pivot_can_be_edited_and_blocked_number_supports_lampiran(): void

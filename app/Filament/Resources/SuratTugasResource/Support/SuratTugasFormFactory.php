@@ -151,7 +151,10 @@ class SuratTugasFormFactory
                 $record instanceof SuratTugas ? $record->id : null
             ))
             ->visible(fn (Get $get) => SuratTugas::isTerlampirUserId($get('user_id')))
-            ->required(fn (Get $get, mixed $record = null) => SuratTugas::isTerlampirUserId($get('user_id')) && (! ($record instanceof SuratTugas) || $record->lampiranUsers()->exists()))
+            ->required(fn (Get $get, mixed $record = null) => SuratTugas::isTerlampirUserId($get('user_id'))
+                && (! ($record instanceof SuratTugas)
+                    || ! SuratTugas::isTerlampirUserId($record->user_id)
+                    || $record->lampiranUsers()->exists()))
             ->helperText('Pilih petugas yang akan dicantumkan di halaman lampiran Surat Tugas.');
     }
 
