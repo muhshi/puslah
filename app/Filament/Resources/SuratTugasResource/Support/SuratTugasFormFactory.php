@@ -183,10 +183,12 @@ class SuratTugasFormFactory
         if ($enforceSingleConstraint && $survey && ! $survey->is_multiple) {
             $query->where(function ($q) use ($surveyId, $includeTerlampir) {
                 if ($includeTerlampir) {
-                    $q->whereHas('user', fn ($uq) => $uq->where('name', 'like', '%Terlampir%'))
-                        ->orWhereDoesntHave('user.suratTugas', fn ($sq) => $sq->where('survey_id', $surveyId));
+                    $q->whereHas('user', fn ($uq) => $uq->where(function ($nq) {
+                        $nq->whereRaw('LOWER(name) LIKE ?', ['%terlampir%'])
+                            ->orWhereRaw('LOWER(name) LIKE ?', ['%lampiran%']);
+                    }))->orWhere(fn ($sub) => self::applyUnassignedSurveyConstraint($sub, $surveyId));
                 } else {
-                    $q->whereDoesntHave('user.suratTugas', fn ($sq) => $sq->where('survey_id', $surveyId));
+                    self::applyUnassignedSurveyConstraint($q, $surveyId);
                 }
             });
         }
@@ -196,6 +198,57 @@ class SuratTugasFormFactory
             ->filter(fn (SurveyUser $su) => $su->user !== null)
             ->mapWithKeys(fn (SurveyUser $su) => [$su->user_id => self::formatParticipantLabel($su, $survey)])
             ->all();
+    }
+
+    /**
+     * Daftar opsi peserta untuk lampiran Surat Tugas (tanpa akun dummy Terlampir/Lampiran).
+     *
+     * @return array<int, string>
+     */
+    public static function getLampiranParticipantOptions(?int $surveyId, ?int $excludeSuratTugasId = null): array
+    {
+        if (! $surveyId) {
+            return User::with('profile')
+                ->whereRaw('LOWER(name) NOT LIKE ?', ['%terlampir%'])
+                ->whereRaw('LOWER(name) NOT LIKE ?', ['%lampiran%'])
+                ->get()
+                ->mapWithKeys(function (User $user): array {
+                    $jabatan = $user->profile->jabatan ?? '-';
+
+                    return [$user->id => "{$user->name} ({$jabatan})"];
+                })
+                ->all();
+        }
+
+        $survey = Survey::find($surveyId);
+        $query = SurveyUser::where('survey_id', $surveyId)
+            ->whereHas('user', function ($uq) {
+                $uq->whereRaw('LOWER(name) NOT LIKE ?', ['%terlampir%'])
+                    ->whereRaw('LOWER(name) NOT LIKE ?', ['%lampiran%']);
+            });
+
+        if ($survey && ! $survey->is_multiple) {
+            self::applyUnassignedSurveyConstraint($query, $surveyId, $excludeSuratTugasId);
+        }
+
+        return $query->with('user.profile')
+            ->get()
+            ->filter(fn (SurveyUser $su) => $su->user !== null)
+            ->mapWithKeys(fn (SurveyUser $su) => [$su->user_id => self::formatParticipantLabel($su, $survey)])
+            ->all();
+    }
+
+    private static function applyUnassignedSurveyConstraint($query, int $surveyId, ?int $excludeSuratTugasId = null): void
+    {
+        $query
+            ->whereDoesntHave('user.suratTugas', function ($sq) use ($surveyId, $excludeSuratTugasId) {
+                $sq->where('survey_id', $surveyId)
+                    ->when($excludeSuratTugasId, fn ($q) => $q->where('id', '!=', $excludeSuratTugasId));
+            })
+            ->whereDoesntHave('user.lampiranSuratTugas', function ($lq) use ($surveyId, $excludeSuratTugasId) {
+                $lq->where('surat_tugas.survey_id', $surveyId)
+                    ->when($excludeSuratTugasId, fn ($q) => $q->where('surat_tugas.id', '!=', $excludeSuratTugasId));
+            });
     }
 
     /**

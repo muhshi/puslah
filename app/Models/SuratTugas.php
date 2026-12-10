@@ -10,6 +10,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use App\Models\BlockedSuratTugasNumber;
+use Illuminate\Validation\ValidationException;
 use Spatie\Activitylog\Traits\LogsActivity;
 use Spatie\Activitylog\LogOptions;
 
@@ -332,36 +333,132 @@ class SuratTugas extends Model
     }
 
     /**
-     * Get overlapping Surat Tugas instance if exists.
+     * Get overlapping Surat Tugas instance across all activities if exists.
+     * Checks both direct assignment (`user_id`) and lampiran membership (`lampiranUsers`).
      * Optionally exclude a specific surat_tugas_id (useful for updates).
      */
-    public static function getOverlap(int $userId, ?int $surveyId, $waktuMulai, $waktuSelesai, ?int $excludeId = null): ?self
+    public static function getOverlap(int $userId, ?int $surveyId, mixed $waktuMulai, mixed $waktuSelesai, ?int $excludeId = null): ?self
     {
-        if (!$waktuMulai || !$waktuSelesai || !$surveyId) {
+        if (! $waktuMulai || ! $waktuSelesai) {
             return null;
         }
 
-        // Pengecualian khusus untuk petugas bernama "Terlampir"
-        $user = User::find($userId);
-        if ($user && stripos($user->name, 'Terlampir') !== false) {
+        if (self::isTerlampirUser(User::find($userId))) {
             return null;
         }
 
+        $query = self::with('survey')
+            ->where(function ($query) use ($userId) {
+                $query->where('user_id', $userId)
+                    ->orWhereHas('lampiranUsers', fn ($lq) => $lq->where('users.id', $userId));
+            });
+
+        return self::applyOverlapRangeFilter($query, $waktuMulai, $waktuSelesai, $excludeId)->first();
+    }
+
+    /**
+     * Find the first lampiran member who has an overlapping Surat Tugas.
+     *
+     * @param  array<int, mixed>  $userIds
+     * @return array{user: User, overlap: SuratTugas}|null
+     */
+    public static function getFirstLampiranOverlap(
+        array $userIds,
+        ?int $surveyId,
+        mixed $waktuMulai,
+        mixed $waktuSelesai,
+        ?int $excludeId = null
+    ): ?array {
+        if (! $waktuMulai || ! $waktuSelesai) {
+            return null;
+        }
+
+        $cleanIds = collect($userIds)
+            ->filter(fn (mixed $id): bool => is_numeric($id) && (int) $id > 0)
+            ->map(fn (mixed $id): int => (int) $id)
+            ->unique()
+            ->values();
+
+        if ($cleanIds->isEmpty()) {
+            return null;
+        }
+
+        $users = User::whereIn('id', $cleanIds->all())->get()->keyBy('id');
+        $eligibleIds = $cleanIds
+            ->filter(function (int $id) use ($users): bool {
+                $user = $users->get($id);
+
+                return $user !== null && ! self::isTerlampirUser($user);
+            })
+            ->values();
+
+        if ($eligibleIds->isEmpty()) {
+            return null;
+        }
+
+        $eligibleIdList = $eligibleIds->all();
+        $query = self::with([
+            'survey',
+            'lampiranUsers' => fn ($lq) => $lq->select('users.id'),
+        ])->where(function ($q) use ($eligibleIdList) {
+            $q->whereIn('user_id', $eligibleIdList)
+                ->orWhereHas('lampiranUsers', fn ($lq) => $lq->whereIn('users.id', $eligibleIdList));
+        });
+
+        $overlaps = self::applyOverlapRangeFilter($query, $waktuMulai, $waktuSelesai, $excludeId)->get();
+
+        foreach ($eligibleIds as $userId) {
+            $overlap = $overlaps->first(fn (self $st): bool => (int) $st->user_id === $userId
+                || $st->lampiranUsers->contains('id', $userId));
+
+            if ($overlap) {
+                return [
+                    'user' => $users->get($userId),
+                    'overlap' => $overlap,
+                ];
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Validate that no lampiran members overlap with existing Surat Tugas.
+     *
+     * @param  array<int, mixed>  $userIds
+     *
+     * @throws ValidationException
+     */
+    public static function validateLampiranOverlaps(
+        array $userIds,
+        ?int $surveyId,
+        mixed $waktuMulai,
+        mixed $waktuSelesai,
+        ?int $excludeId = null
+    ): void {
+        $conflict = self::getFirstLampiranOverlap($userIds, $surveyId, $waktuMulai, $waktuSelesai, $excludeId);
+
+        if ($conflict) {
+            throw ValidationException::withMessages([
+                'lampiran_user_ids' => self::formatOverlapMessage($conflict['user']->name, $conflict['overlap']),
+            ]);
+        }
+    }
+
+    private static function applyOverlapRangeFilter($query, mixed $waktuMulai, mixed $waktuSelesai, ?int $excludeId = null)
+    {
         $mulai = Carbon::parse($waktuMulai)->startOfDay();
         $selesai = Carbon::parse($waktuSelesai)->endOfDay();
 
-        return self::with('survey')
-            ->where('user_id', $userId)
-            ->where('survey_id', $surveyId)
-            ->when($excludeId, function ($query) use ($excludeId) {
-                $query->where('id', '!=', $excludeId);
+        return $query
+            ->when($excludeId, function ($q) use ($excludeId) {
+                $q->where('id', '!=', $excludeId);
             })
-            ->where(function ($query) use ($mulai, $selesai) {
+            ->where(function ($q) use ($mulai, $selesai) {
                 // Overlap condition: start <= new_end AND end >= new_start
-                $query->where('waktu_mulai', '<=', $selesai)
-                      ->where('waktu_selesai', '>=', $mulai);
-            })
-            ->first();
+                $q->where('waktu_mulai', '<=', $selesai)
+                    ->where('waktu_selesai', '>=', $mulai);
+            });
     }
 
     /**
