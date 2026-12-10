@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\SuratTugasResource\Pages;
 
 use App\Filament\Resources\SuratTugasResource;
+use App\Filament\Resources\SuratTugasResource\Support\SuratTugasFormFactory;
 use App\Models\SuratTugas;
 use App\Models\Survey;
 use App\Models\User;
@@ -17,6 +18,7 @@ class CreateSuratTugas extends CreateRecord
 
     public $is_sppd = false;
     public $sppdData = [];
+    public array $lampiranUserIds = [];
 
     public function mount(): void
     {
@@ -54,6 +56,16 @@ class CreateSuratTugas extends CreateRecord
             ]);
         }
 
+        if (!$abaikanValidasi && SuratTugas::isTerlampirUserId($data['user_id'])) {
+            SuratTugasFormFactory::validateLampiranOverlapsForForm(
+                $data['lampiran_user_ids'] ?? [],
+                $data['survey_id'] ?? null,
+                $data['waktu_mulai'] ?? null,
+                $data['waktu_selesai'] ?? null
+            );
+        }
+
+        $this->lampiranUserIds = $data['lampiran_user_ids'] ?? [];
         $this->is_sppd = $data['is_sppd'] ?? false;
         $this->sppdData = [
             'nomor_sppd' => $data['nomor_sppd'] ?? null,
@@ -70,7 +82,7 @@ class CreateSuratTugas extends CreateRecord
             'tempat_tujuan' => $data['tempat_tujuan'] ?? null,
         ];
         
-        unset($data['abaikan_validasi'], $data['is_sppd'], $data['nomor_sppd'], $data['nomor_urut_sppd'], $data['kode_klasifikasi_sppd'], $data['tingkat_perjalanan_dinas'], $data['alat_angkutan'], $data['mak'], $data['ppk_name'], $data['ppk_nip'], $data['ppk_title'], $data['maksud_perjalanan'], $data['tempat_berangkat'], $data['tempat_tujuan']);
+        unset($data['lampiran_user_ids'], $data['abaikan_validasi'], $data['is_sppd'], $data['nomor_sppd'], $data['nomor_urut_sppd'], $data['kode_klasifikasi_sppd'], $data['tingkat_perjalanan_dinas'], $data['alat_angkutan'], $data['mak'], $data['ppk_name'], $data['ppk_nip'], $data['ppk_title'], $data['maksud_perjalanan'], $data['tempat_berangkat'], $data['tempat_tujuan']);
 
         $data['created_by'] = auth()->id();
         return $data;
@@ -78,6 +90,10 @@ class CreateSuratTugas extends CreateRecord
 
     protected function afterCreate(): void
     {
+        if (SuratTugas::isTerlampirUserId($this->record->user_id) && ! empty($this->lampiranUserIds)) {
+            $this->record->syncLampiranUsers($this->lampiranUserIds);
+        }
+
         if ($this->is_sppd) {
             $settings = app(SystemSettings::class);
             $sppdData = $this->sppdData;

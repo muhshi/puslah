@@ -22,6 +22,7 @@ use App\Settings\SystemSettings;
 use Carbon\Carbon;
 use Exception;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 class SuratTugasFormFactory
 {
@@ -57,6 +58,7 @@ class SuratTugasFormFactory
                 ->live()
                 ->afterStateUpdated(function (Set $set, $state) {
                     $set('user_id', null);
+                    $set('lampiran_user_ids', []);
                     self::applySurveyDefaultsToForm($set, $state);
                 }),
 
@@ -79,6 +81,10 @@ class SuratTugasFormFactory
                 ->live()
                 ->required()
                 ->afterStateUpdated(function (Set $set, $state) {
+                    if (! SuratTugas::isTerlampirUserId($state)) {
+                        $set('lampiran_user_ids', []);
+                    }
+
                     if ($state) {
                         $profile = UserProfile::where('user_id', $state)->first();
                         if ($profile && $profile->jabatan) {
@@ -86,6 +92,8 @@ class SuratTugasFormFactory
                         }
                     }
                 }),
+
+            self::makeLampiranUsersField(),
 
             TextInput::make('jabatan')
                 ->label('Jabatan (Saat Tugas)')
@@ -126,6 +134,50 @@ class SuratTugasFormFactory
         ]);
 
         return $schema;
+    }
+
+    /**
+     * Komponen multi-select daftar petugas lampiran untuk Surat Tugas "Terlampir".
+     */
+    public static function makeLampiranUsersField(): Select
+    {
+        return Select::make('lampiran_user_ids')
+            ->label('Daftar Petugas Lampiran')
+            ->multiple()
+            ->searchable()
+            ->preload()
+            ->options(fn (Get $get, mixed $record = null) => self::getLampiranParticipantOptions(
+                $get('survey_id') ? (int) $get('survey_id') : null,
+                $record instanceof SuratTugas ? $record->id : null
+            ))
+            ->visible(fn (Get $get) => SuratTugas::isTerlampirUserId($get('user_id')))
+            ->required(fn (Get $get, mixed $record = null) => SuratTugas::isTerlampirUserId($get('user_id')) && (! ($record instanceof SuratTugas) || $record->lampiranUsers()->exists()))
+            ->helperText('Pilih petugas yang akan dicantumkan di halaman lampiran Surat Tugas.');
+    }
+
+    /**
+     * Validasi bentrok tanggal anggota lampiran dengan prefix key `data.` untuk form Filament.
+     *
+     * @param  array<int, mixed>  $userIds
+     *
+     * @throws ValidationException
+     */
+    public static function validateLampiranOverlapsForForm(
+        array $userIds,
+        ?int $surveyId,
+        mixed $waktuMulai,
+        mixed $waktuSelesai,
+        ?int $excludeId = null
+    ): void {
+        try {
+            SuratTugas::validateLampiranOverlaps($userIds, $surveyId, $waktuMulai, $waktuSelesai, $excludeId);
+        } catch (ValidationException $e) {
+            throw ValidationException::withMessages(
+                collect($e->errors())
+                    ->mapWithKeys(fn (array $messages, string $key): array => ["data.{$key}" => $messages])
+                    ->all()
+            );
+        }
     }
 
     /**
@@ -314,13 +366,30 @@ class SuratTugasFormFactory
         $settings = app(SystemSettings::class);
         $klasifikasi = $data['kode_klasifikasi'] ?? 'KP.650';
         $abaikanValidasi = $data['abaikan_validasi'] ?? false;
+        $lampiranIds = $data['lampiran_user_ids'] ?? [];
 
-        return DB::transaction(function () use ($record, $data, $settings, $klasifikasi, $abaikanValidasi) {
-            if (!$abaikanValidasi && ($overlap = SuratTugas::getOverlap($data['user_id'], $data['survey_id'] ?? null, $data['waktu_mulai'] ?? null, $data['waktu_selesai'] ?? null))) {
-                $user = User::find($data['user_id']);
-                $userName = $user ? $user->name : 'Pegawai ini';
-                $overlapMsg = SuratTugas::formatOverlapMessage($userName, $overlap);
-                throw new Exception("Overlap: {$overlapMsg}");
+        return DB::transaction(function () use ($record, $data, $settings, $klasifikasi, $abaikanValidasi, $lampiranIds) {
+            if (! $abaikanValidasi) {
+                if (SuratTugas::isTerlampirUserId($data['user_id'])) {
+                    $lampiranOverlap = SuratTugas::getFirstLampiranOverlap(
+                        $lampiranIds,
+                        $data['survey_id'] ?? null,
+                        $data['waktu_mulai'] ?? null,
+                        $data['waktu_selesai'] ?? null
+                    );
+                    if ($lampiranOverlap) {
+                        $overlapMsg = SuratTugas::formatOverlapMessage(
+                            $lampiranOverlap['user']->name,
+                            $lampiranOverlap['overlap']
+                        );
+                        throw new Exception("Overlap: {$overlapMsg}");
+                    }
+                } elseif ($overlap = SuratTugas::getOverlap($data['user_id'], $data['survey_id'] ?? null, $data['waktu_mulai'] ?? null, $data['waktu_selesai'] ?? null)) {
+                    $user = User::find($data['user_id']);
+                    $userName = $user ? $user->name : 'Pegawai ini';
+                    $overlapMsg = SuratTugas::formatOverlapMessage($userName, $overlap);
+                    throw new Exception("Overlap: {$overlapMsg}");
+                }
             }
 
             $nomorSurat = SuratTugasNumberingService::formatNomorSurat($record->nomor_urut, $klasifikasi, $record->year);
@@ -349,6 +418,10 @@ class SuratTugasFormFactory
                 'signer_signature_path' => $settings->cert_signer_signature_path,
                 'created_by' => auth()->id(),
             ]);
+
+            if (SuratTugas::isTerlampirUserId($data['user_id'])) {
+                $suratTugas->syncLampiranUsers($lampiranIds);
+            }
 
             // Release nomor yang di-block
             $record->delete();

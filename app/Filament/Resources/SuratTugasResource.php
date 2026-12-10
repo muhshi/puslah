@@ -81,8 +81,9 @@ class SuratTugasResource extends Resource
                             ->preload()
                             ->live()
                             ->afterStateUpdated(function (Set $set, $state) {
-                                // Reset user_id when survey changes
+                                // Reset user_id and lampiran_user_ids when survey changes
                                 $set('user_id', null);
+                                $set('lampiran_user_ids', []);
                                 // Auto-fill keperluan, dates, and location if survey/pelatihan selected
                                 if ($state) {
                                     $survey = SuratTugasFormFactory::applySurveyDefaultsToForm($set, $state);
@@ -95,9 +96,14 @@ class SuratTugasResource extends Resource
                                     if (! $survey->is_multiple) {
                                         $query->where(function ($q) use ($state) {
                                             $q->whereHas('user', function ($uq) {
-                                                $uq->where('name', 'like', '%Terlampir%');
-                                            })->orWhereDoesntHave('user.suratTugas', function ($sq) use ($state) {
-                                                $sq->where('survey_id', $state);
+                                                $uq->whereRaw('LOWER(name) LIKE ?', ['%terlampir%'])
+                                                    ->orWhereRaw('LOWER(name) LIKE ?', ['%lampiran%']);
+                                            })->orWhere(function ($sub) use ($state) {
+                                                $sub->whereDoesntHave('user.suratTugas', function ($sq) use ($state) {
+                                                    $sq->where('survey_id', $state);
+                                                })->whereDoesntHave('user.lampiranSuratTugas', function ($lq) use ($state) {
+                                                    $lq->where('surat_tugas.survey_id', $state);
+                                                });
                                             });
                                         });
                                     }
@@ -136,6 +142,10 @@ class SuratTugasResource extends Resource
                             ->preload()
                             ->live()
                             ->afterStateUpdated(function (Set $set, $state) {
+                                if (! SuratTugas::isTerlampirUserId($state)) {
+                                    $set('lampiran_user_ids', []);
+                                }
+
                                 if ($state) {
                                     $profile = UserProfile::where('user_id', $state)->first();
                                     if ($profile && $profile->jabatan) {
@@ -144,6 +154,8 @@ class SuratTugasResource extends Resource
                                 }
                             })
                             ->required(),
+
+                        SuratTugasFormFactory::makeLampiranUsersField(),
 
                         TextInput::make('jabatan')
                             ->label('Jabatan (Saat Tugas)')
@@ -371,6 +383,7 @@ class SuratTugasResource extends Resource
                     ->searchable()
                     ->sortable()
                     ->limit(25)
+                    ->description(fn (SuratTugas $record): ?string => $record->lampiran_users_count > 0 ? "{$record->lampiran_users_count} petugas terlampir" : null)
                     ->tooltip(function (TextColumn $column): ?string {
                         return $column->getState();
                     }),
@@ -808,7 +821,7 @@ class SuratTugasResource extends Resource
     {
         $query = parent::getEloquentQuery()
             ->with(['user.profile', 'survey', 'sppd', 'laporanPerjalananDinas'])
-            ->withCount('laporanPerjalananDinas');
+            ->withCount(['laporanPerjalananDinas', 'lampiranUsers']);
 
         /** @var User $user */
         $user = auth()->user();

@@ -10,6 +10,7 @@ use Carbon\Carbon;
 use App\Services\SppdService;
 use App\Settings\SystemSettings;
 use App\Filament\Resources\SuratTugasResource;
+use App\Filament\Resources\SuratTugasResource\Support\SuratTugasFormFactory;
 use Filament\Actions;
 use Filament\Resources\Pages\EditRecord;
 
@@ -19,6 +20,7 @@ class EditSuratTugas extends EditRecord
 
     public $is_sppd = false;
     public $sppdData = [];
+    public array $lampiranUserIds = [];
 
     protected function getHeaderActions(): array
     {
@@ -29,6 +31,8 @@ class EditSuratTugas extends EditRecord
 
     protected function mutateFormDataBeforeFill(array $data): array
     {
+        $data['lampiran_user_ids'] = $this->record->lampiranUsers()->pluck('users.id')->all();
+
         $sppd = $this->record->sppd;
         $data['is_sppd'] = $sppd !== null;
         if ($sppd) {
@@ -62,6 +66,17 @@ class EditSuratTugas extends EditRecord
             ]);
         }
 
+        if (!$abaikanValidasi && SuratTugas::isTerlampirUserId($data['user_id'])) {
+            SuratTugasFormFactory::validateLampiranOverlapsForForm(
+                $data['lampiran_user_ids'] ?? [],
+                $data['survey_id'] ?? null,
+                $data['waktu_mulai'] ?? null,
+                $data['waktu_selesai'] ?? null,
+                $this->record->id
+            );
+        }
+
+        $this->lampiranUserIds = $data['lampiran_user_ids'] ?? [];
         $this->is_sppd = $data['is_sppd'] ?? false;
         $existingSppd = $this->record->sppd;
         $nomorSppd = $data['nomor_sppd'] ?? null;
@@ -97,13 +112,19 @@ class EditSuratTugas extends EditRecord
             'tempat_tujuan' => $data['tempat_tujuan'] ?? null,
         ];
         
-        unset($data['abaikan_validasi'], $data['is_sppd'], $data['nomor_sppd'], $data['nomor_urut_sppd'], $data['kode_klasifikasi_sppd'], $data['tingkat_perjalanan_dinas'], $data['alat_angkutan'], $data['mak'], $data['ppk_name'], $data['ppk_nip'], $data['ppk_title'], $data['maksud_perjalanan'], $data['tempat_berangkat'], $data['tempat_tujuan']);
+        unset($data['lampiran_user_ids'], $data['abaikan_validasi'], $data['is_sppd'], $data['nomor_sppd'], $data['nomor_urut_sppd'], $data['kode_klasifikasi_sppd'], $data['tingkat_perjalanan_dinas'], $data['alat_angkutan'], $data['mak'], $data['ppk_name'], $data['ppk_nip'], $data['ppk_title'], $data['maksud_perjalanan'], $data['tempat_berangkat'], $data['tempat_tujuan']);
 
         return $data;
     }
 
     protected function afterSave(): void
     {
+        if (SuratTugas::isTerlampirUserId($this->record->user_id)) {
+            $this->record->syncLampiranUsers($this->lampiranUserIds);
+        } else {
+            $this->record->syncLampiranUsers([]);
+        }
+
         if ($this->is_sppd) {
             $settings = app(SystemSettings::class);
             $sppdData = $this->sppdData;
