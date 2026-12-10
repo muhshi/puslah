@@ -8,7 +8,7 @@
         @page {
             size: 595.3pt 841.9pt;
             /* top right bottom left */
-            margin: 36pt 70.9pt 1.8cm 54.0pt;
+            margin: 36pt 70.9pt 2.0cm 54.0pt;
         }
 
         body {
@@ -108,6 +108,84 @@
             @else margin: 0;
                 padding: 0;
             @endif
+        }
+
+        /* Halaman Lampiran */
+        .lampiran-page {
+            page-break-before: always;
+        }
+
+        .lampiran-meta {
+            width: 100%;
+            margin-bottom: 10pt;
+            font-family: Arial, sans-serif;
+            font-size: 11pt;
+        }
+
+        .lampiran-meta td {
+            padding: 1pt 0;
+            vertical-align: top;
+        }
+
+        .lampiran-meta-label {
+            width: 125pt;
+        }
+
+        .lampiran-meta-colon {
+            width: 12pt;
+            text-align: center;
+        }
+
+        .lampiran-table {
+            width: 100%;
+            border-collapse: collapse;
+            font-family: Arial, sans-serif;
+            font-size: 10pt;
+        }
+
+        .lampiran-table thead {
+            display: table-header-group;
+        }
+
+        .lampiran-table tr {
+            page-break-inside: avoid;
+        }
+
+        .lampiran-table th,
+        .lampiran-table td {
+            border: 1px solid #000;
+            padding: 3pt 5pt;
+            vertical-align: middle;
+        }
+
+        .lampiran-table th {
+            font-weight: bold;
+            text-align: center;
+        }
+
+        .lampiran-table .col-no {
+            width: 32pt;
+            text-align: center;
+        }
+
+        .lampiran-table .col-nama {
+            text-align: left;
+        }
+
+        .lampiran-table .col-jabatan {
+            width: 125pt;
+            text-align: center;
+        }
+
+        .lampiran-table .col-tugas {
+            width: 130pt;
+            text-align: center;
+        }
+
+        .lampiran-table .col-num-row th {
+            font-size: 8.5pt;
+            font-weight: normal;
+            text-align: center;
         }
     </style>
 </head>
@@ -267,9 +345,58 @@
 
     </div>
 
+    @if($surat->lampiranUsers->isNotEmpty())
+        <div class="preview-container lampiran-page">
+            <table class="lampiran-meta">
+                <tr>
+                    <td class="lampiran-meta-label">Lampiran Surat Tugas</td>
+                    <td class="lampiran-meta-colon">:</td>
+                    <td>{{ $surat->keperluan }}</td>
+                </tr>
+                <tr>
+                    <td class="lampiran-meta-label">Nomor</td>
+                    <td class="lampiran-meta-colon">:</td>
+                    <td>{{ $surat->nomor_surat }}</td>
+                </tr>
+                <tr>
+                    <td class="lampiran-meta-label">Tanggal</td>
+                    <td class="lampiran-meta-colon">:</td>
+                    <td>{{ $surat->tanggal->translatedFormat('d F Y') }}</td>
+                </tr>
+            </table>
+
+            <table class="lampiran-table">
+                <thead>
+                    <tr>
+                        <th class="col-no">NO</th>
+                        <th class="col-nama" style="text-align: center;">N A M A</th>
+                        <th class="col-jabatan">JABATAN</th>
+                        <th class="col-tugas">BERTUGAS SEBAGAI</th>
+                    </tr>
+                    <tr class="col-num-row">
+                        <th>(1)</th>
+                        <th>(2)</th>
+                        <th>(3)</th>
+                        <th>(4)</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach($surat->lampiranUsers as $index => $member)
+                        <tr>
+                            <td class="col-no">{{ $index + 1 }}</td>
+                            <td class="col-nama">{{ $member->profile?->full_name ?: $member->name }}</td>
+                            <td class="col-jabatan">{{ $member->profile?->jabatan ?: '-' }}</td>
+                            <td class="col-tugas">{{ $surat->jabatan ?: 'Petugas Lapangan' }}</td>
+                        </tr>
+                    @endforeach
+                </tbody>
+            </table>
+        </div>
+    @endif
+
     {{-- Fixed Footer - positioned in the bottom margin --}}
     <div
-        style="position: fixed; bottom: -35pt; left: 0; right: 0; height: 30pt; border-top: 1px solid #bbb; padding-top: 3pt;">
+        style="position: fixed; bottom: -38pt; left: 0; right: 0; height: 30pt; border-top: 1px solid #bbb; padding-top: 3pt;">
         <table style="width: 100%; border: none;">
             <tr>
                 <td style="width: 30pt; vertical-align: middle;">

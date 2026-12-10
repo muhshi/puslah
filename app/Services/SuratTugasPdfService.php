@@ -46,10 +46,14 @@ class SuratTugasPdfService
     }
 
     /**
-     * Render PDF Surat Tugas dan set enkripsi jika password master dikonfigurasi.
+     * Siapkan data view untuk render PDF maupun browser preview Surat Tugas.
+     *
+     * @return array{surat: SuratTugas, logoBase64: ?string, qrBase64: ?string, periode: string, is_preview: bool}
      */
-    public function renderPdf(SuratTugas $record, bool $isPreview = false): DomPdfInstance
+    public function buildViewData(SuratTugas $record, bool $isPreview = false): array
     {
+        $record->loadMissing(['user.profile', 'survey', 'lampiranUsers.profile']);
+
         // 1. Pastikan hash verifikasi ada
         if (!$record->hash) {
             $record->update(['hash' => Str::random(32)]);
@@ -64,9 +68,9 @@ class SuratTugasPdfService
             return null;
         });
 
-        // 3. Generate QR (hanya jika approved)
+        // 3. Generate QR (saat approved atau mode preview)
         $qrBase64 = null;
-        if ($record->status === 'approved') {
+        if ($record->status === 'approved' || $isPreview) {
             $verifyUrl = route('surat-tugas.verify', $record->hash);
             $qrSvg = QrCode::format('svg')->size(100)->margin(0)->generate($verifyUrl);
             $qrBase64 = 'data:image/svg+xml;base64,' . base64_encode($qrSvg);
@@ -75,17 +79,27 @@ class SuratTugasPdfService
         // 4. Format tanggal periode tugas
         $periode = self::formatPeriodeTugas($record->waktu_mulai, $record->waktu_selesai);
 
-        // 5. Generate PDF dengan DomPDF
-        /** @var DomPdfInstance $pdf */
-        $pdf = Pdf::loadView('surat-tugas.pdf_table_layout', [
+        return [
             'surat' => $record,
             'logoBase64' => $logoBase64,
             'qrBase64' => $qrBase64,
             'periode' => $periode,
             'is_preview' => $isPreview,
-        ])->setPaper('a4', 'portrait');
+        ];
+    }
 
-        // 6. Proteksi / Enkripsi jika Master Password diatur
+    /**
+     * Render PDF Surat Tugas dan set enkripsi jika password master dikonfigurasi.
+     */
+    public function renderPdf(SuratTugas $record, bool $isPreview = false): DomPdfInstance
+    {
+        $viewData = $this->buildViewData($record, $isPreview);
+
+        // Generate PDF dengan DomPDF
+        /** @var DomPdfInstance $pdf */
+        $pdf = Pdf::loadView('surat-tugas.pdf_table_layout', $viewData)->setPaper('a4', 'portrait');
+
+        // Proteksi / Enkripsi jika Master Password diatur
         $settings = app(SystemSettings::class);
         if (!empty($settings->pdf_master_password)) {
             $pdf->setEncryption('', $settings->pdf_master_password, ['print']);

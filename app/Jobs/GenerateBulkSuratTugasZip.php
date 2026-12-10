@@ -8,9 +8,7 @@ use Illuminate\Support\Facades\DB;
 use Filament\Actions\Action;
 use Throwable;
 use App\Filament\Resources\SuratTugasResource;
-use Illuminate\Support\Facades\Cache;
-use Illuminate\Support\Str;
-use SimpleSoftwareIO\QrCode\Facades\QrCode;
+use App\Services\SuratTugasPdfService;
 use Barryvdh\DomPDF\Facade\Pdf;
 use App\Models\SuratTugas;
 use App\Models\User;
@@ -85,7 +83,9 @@ class GenerateBulkSuratTugasZip implements ShouldQueue
         Log::info("Mulai memproses Bulk " . strtoupper($this->type) . " untuk {$totalRecords} data...");
 
         foreach ($chunks as $chunkIds) {
-            $records = SuratTugas::whereIn('id', $chunkIds)->with(['survey', 'user.profile'])->get();
+            $records = SuratTugas::whereIn('id', $chunkIds)
+                ->with(['survey', 'user.profile', 'lampiranUsers.profile'])
+                ->get();
             
             if ($isPdf) {
                 $this->processPdf($records, $tempFiles);
@@ -210,35 +210,13 @@ class GenerateBulkSuratTugasZip implements ShouldQueue
 
     protected function processPdf($records, &$tempFiles)
     {
-        $logoBase64 = Cache::remember('logo_bps_static_base64', 86400, function () {
-            $logoPath = public_path('images/logo_bps.png');
-            if (file_exists($logoPath)) {
-                return 'data:image/png;base64,' . base64_encode(file_get_contents($logoPath));
-            }
-            return null;
-        });
+        $pdfService = app(SuratTugasPdfService::class);
+
         foreach ($records as $record) {
             try {
-                if (!$record->hash) {
-                    $record->update(['hash' => Str::random(32)]);
-                }
+                $viewData = $pdfService->buildViewData($record, false);
 
-                $qrBase64 = null;
-                if ($record->status === 'approved') {
-                    $verifyUrl = route('surat-tugas.verify', $record->hash);
-                    $qrSvg = QrCode::format('svg')->size(100)->margin(0)->generate($verifyUrl);
-                    $qrBase64 = 'data:image/svg+xml;base64,' . base64_encode($qrSvg);
-                }
-
-                $periode = SuratTugasResource::formatPeriodeTugas($record->waktu_mulai, $record->waktu_selesai);
-
-                $pdf = Pdf::loadView('surat-tugas.pdf_table_layout', [
-                    'surat' => $record,
-                    'logoBase64' => $logoBase64,
-                    'qrBase64' => $qrBase64,
-                    'periode' => $periode,
-                    'is_preview' => false,
-                ])->setPaper('a4', 'portrait');
+                $pdf = Pdf::loadView('surat-tugas.pdf_table_layout', $viewData)->setPaper('a4', 'portrait');
 
                 // NOTE: Encryption is NOT applied here for bulk merge.
                 // Ghostscript cannot read encrypted PDFs, so encryption is applied

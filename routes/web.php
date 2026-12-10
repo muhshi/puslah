@@ -72,46 +72,21 @@ Route::get('/surat-tugas/verify/{hash}/pdf', function ($hash) {
 
 // Preview route for layout testing (development only)
 Route::get('/surat-tugas/preview/{id?}', function ($id = null) {
+    $query = \App\Models\SuratTugas::with(['user.profile', 'survey', 'lampiranUsers.profile']);
+
     if ($id) {
-        $surat = \App\Models\SuratTugas::with('user.profile', 'survey')->findOrFail($id);
+        $surat = $query->findOrFail($id);
     } else {
         // Use the latest surat tugas if no ID specified
-        $surat = \App\Models\SuratTugas::with('user.profile', 'survey')->latest()->first();
+        $surat = $query->latest()->first();
         if (!$surat) {
             return 'No Surat Tugas found. Create one first.';
         }
     }
 
-    // Generate hash if not exists
-    if (!$surat->hash) {
-        $surat->update(['hash' => \Illuminate\Support\Str::random(32)]);
-    }
+    $viewData = app(\App\Services\SuratTugasPdfService::class)->buildViewData($surat, true);
 
-    // Cache logo
-    $logoBase64 = \Illuminate\Support\Facades\Cache::remember('logo_bps_static_base64', 86400, function () {
-        $logoPath = public_path('images/logo_bps.png');
-        if (file_exists($logoPath)) {
-            return 'data:image/png;base64,' . base64_encode(file_get_contents($logoPath));
-        }
-        return null;
-    });
-
-    // Generate QR
-    $verifyUrl = route('surat-tugas.verify', $surat->hash);
-    $qrSvg = \SimpleSoftwareIO\QrCode\Facades\QrCode::format('svg')->size(100)->margin(0)->generate($verifyUrl);
-    $qrBase64 = 'data:image/svg+xml;base64,' . base64_encode($qrSvg);
-
-    // Format periode
-    $periode = \App\Filament\Resources\SuratTugasResource::formatPeriodeTugas($surat->waktu_mulai, $surat->waktu_selesai);
-
-    //return view('surat-tugas.pdf', [
-    return view('surat-tugas.pdf_table_layout', [
-        'surat' => $surat,
-        'logoBase64' => $logoBase64,
-        'qrBase64' => $qrBase64,
-        'periode' => $periode,
-        'is_preview' => true,
-    ]);
+    return view('surat-tugas.pdf_table_layout', $viewData);
 })->name('surat-tugas.preview');
 
 Route::get('/templates/download/employee', function () {
