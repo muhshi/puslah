@@ -8,6 +8,7 @@ use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use App\Models\BlockedSuratTugasNumber;
 use Spatie\Activitylog\Traits\LogsActivity;
 use Spatie\Activitylog\LogOptions;
@@ -90,6 +91,81 @@ class SuratTugas extends Model
     public function creator(): BelongsTo
     {
         return $this->belongsTo(User::class, 'created_by');
+    }
+
+    /**
+     * Anggota petugas yang terlampir pada surat tugas ini (urut sesuai urutan).
+     */
+    public function lampiranUsers(): BelongsToMany
+    {
+        return $this->belongsToMany(User::class, 'surat_tugas_lampiran')
+            ->withPivot('urutan')
+            ->withTimestamps()
+            ->orderBy('surat_tugas_lampiran.urutan')
+            ->orderBy('surat_tugas_lampiran.id');
+    }
+
+    /**
+     * Check whether a User represents a placeholder "Terlampir" / "Lampiran" account.
+     */
+    public static function isTerlampirUser(?User $user): bool
+    {
+        if (! $user) {
+            return false;
+        }
+
+        $name = (string) ($user->name ?? '');
+
+        return stripos($name, 'terlampir') !== false || stripos($name, 'lampiran') !== false;
+    }
+
+    /**
+     * Check whether a user ID refers to a placeholder "Terlampir" / "Lampiran" account.
+     */
+    public static function isTerlampirUserId(mixed $userId): bool
+    {
+        if (blank($userId)) {
+            return false;
+        }
+
+        return self::isTerlampirUser(User::find($userId));
+    }
+
+    /**
+     * Sync attached lampiran members while preserving order and excluding placeholder users.
+     *
+     * @param  array<int, mixed>  $userIds
+     */
+    public function syncLampiranUsers(array $userIds): void
+    {
+        $cleanIds = collect($userIds)
+            ->filter(fn (mixed $id): bool => is_numeric($id) && (int) $id > 0)
+            ->map(fn (mixed $id): int => (int) $id)
+            ->unique()
+            ->values();
+
+        if ($cleanIds->isEmpty()) {
+            $this->lampiranUsers()->sync([]);
+
+            return;
+        }
+
+        $terlampirIds = User::query()
+            ->whereIn('id', $cleanIds->all())
+            ->get(['id', 'name'])
+            ->filter(fn (User $user): bool => self::isTerlampirUser($user))
+            ->pluck('id')
+            ->all();
+
+        $syncPayload = $cleanIds
+            ->reject(fn (int $id): bool => in_array($id, $terlampirIds, true))
+            ->values()
+            ->mapWithKeys(fn (int $id, int $index): array => [
+                $id => ['urutan' => $index + 1],
+            ])
+            ->all();
+
+        $this->lampiranUsers()->sync($syncPayload);
     }
 
     /**

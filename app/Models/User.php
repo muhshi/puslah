@@ -8,6 +8,7 @@ use Filament\Models\Contracts\FilamentUser;
 use Filament\Models\Contracts\HasAvatar;
 use Filament\Panel;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
@@ -82,6 +83,13 @@ class User extends Authenticatable implements FilamentUser, HasAvatar
     public function suratTugas()
     {
         return $this->hasMany(SuratTugas::class);
+    }
+
+    public function lampiranSuratTugas(): BelongsToMany
+    {
+        return $this->belongsToMany(SuratTugas::class, 'surat_tugas_lampiran')
+            ->withPivot('urutan')
+            ->withTimestamps();
     }
 
     public function dailyActivities()
