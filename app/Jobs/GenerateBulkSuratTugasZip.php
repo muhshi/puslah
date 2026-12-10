@@ -84,7 +84,7 @@ class GenerateBulkSuratTugasZip implements ShouldQueue
 
         foreach ($chunks as $chunkIds) {
             $records = SuratTugas::whereIn('id', $chunkIds)
-                ->with(['survey', 'user.profile', 'lampiranUsers.profile'])
+                ->with(['survey', 'user.profile', 'lampiranUsers.profile', 'lampiranUsers.roles'])
                 ->get();
             
             if ($isPdf) {

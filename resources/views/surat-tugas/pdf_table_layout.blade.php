@@ -381,11 +381,11 @@
                     </tr>
                 </thead>
                 <tbody>
-                    @foreach($surat->lampiranUsers as $index => $member)
+                    @foreach($surat->lampiranUsers as $member)
                         <tr>
-                            <td class="col-no">{{ $index + 1 }}</td>
+                            <td class="col-no">{{ $loop->iteration }}</td>
                             <td class="col-nama">{{ $member->profile?->full_name ?: $member->name }}</td>
-                            <td class="col-jabatan">{{ $member->profile?->jabatan ?: '-' }}</td>
+                            <td class="col-jabatan">{{ \App\Models\SuratTugas::resolveLampiranMemberJabatan($member) }}</td>
                             <td class="col-tugas">{{ $surat->jabatan ?: 'Petugas Lapangan' }}</td>
                         </tr>
                     @endforeach

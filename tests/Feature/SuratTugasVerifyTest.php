@@ -21,19 +21,29 @@ class SuratTugasVerifyTest extends TestCase
 
         SystemSettings::fake(SystemSettings::defaults());
         Role::firstOrCreate(['name' => 'Mitra', 'guard_name' => 'web']);
+        Role::firstOrCreate(['name' => 'Organik', 'guard_name' => 'web']);
     }
 
     public function test_verify_page_displays_lampiran_members_with_fallbacks_and_count_badge(): void
     {
         $terlampir = User::factory()->create(['name' => 'Terlampir']);
 
-        $memberWithProfile = User::factory()->create(['name' => 'Ahmad Mitra']);
-        $memberWithProfile->profile->update([
+        $memberMitra = User::factory()->create(['name' => 'Ahmad Mitra']);
+        $memberMitra->syncRoles(['Mitra']);
+        $memberMitra->profile->update([
             'full_name' => 'Ahmad Mitra, S.E.',
-            'jabatan' => 'Mitra Statistik',
+            'jabatan' => null,
+        ]);
+
+        $memberOrganik = User::factory()->create(['name' => 'Siti Organik']);
+        $memberOrganik->syncRoles(['Organik']);
+        $memberOrganik->profile->update([
+            'full_name' => 'Siti Organik, S.Stat',
+            'jabatan' => 'Statistisi Ahli Pertama',
         ]);
 
         $memberWithoutProfile = User::factory()->create(['name' => 'Budi Tanpa Profil']);
+        $memberWithoutProfile->syncRoles([]);
         $memberWithoutProfile->profile()->delete();
         $memberWithoutProfile->unsetRelation('profile');
 
@@ -43,14 +53,16 @@ class SuratTugasVerifyTest extends TestCase
             'jabatan' => 'Petugas Lapangan',
             'hash' => 'verifyhashlampiran1234567890abcd',
         ]);
-        $suratTugas->syncLampiranUsers([$memberWithProfile->id, $memberWithoutProfile->id]);
+        $suratTugas->syncLampiranUsers([$memberMitra->id, $memberOrganik->id, $memberWithoutProfile->id]);
 
         $response = $this->get(route('surat-tugas.verify', $suratTugas->hash));
 
         $response->assertOk();
-        $response->assertSee('Daftar Petugas Terlampir (2 Orang)');
+        $response->assertSee('Daftar Petugas Terlampir (3 Orang)');
         $response->assertSee('Ahmad Mitra, S.E.');
         $response->assertSee('Mitra Statistik');
+        $response->assertSee('Siti Organik, S.Stat');
+        $response->assertSee('Pegawai Organik');
         $response->assertSee('Budi Tanpa Profil');
         $response->assertSee('Petugas Lapangan');
         $this->assertMatchesRegularExpression('/<td[^>]*>\s*-\s*<\/td>/', $response->getContent());

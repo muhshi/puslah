@@ -52,7 +52,7 @@ class SuratTugasPdfService
      */
     public function buildViewData(SuratTugas $record, bool $isPreview = false): array
     {
-        $record->loadMissing(['user.profile', 'survey', 'lampiranUsers.profile']);
+        $record->loadMissing(['user.profile', 'survey', 'lampiranUsers.profile', 'lampiranUsers.roles']);
 
         // 1. Pastikan hash verifikasi ada
         if (!$record->hash) {

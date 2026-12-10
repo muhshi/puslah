@@ -55,7 +55,7 @@ Route::get('/verify', function () {
 })->name('certificates.verify');
 
 Route::get('/surat-tugas/verify/{hash}', function ($hash) {
-    $surat = \App\Models\SuratTugas::with(['user.profile', 'survey', 'lampiranUsers.profile'])->where('hash', $hash)->first();
+    $surat = \App\Models\SuratTugas::with(['user.profile', 'survey', 'lampiranUsers.profile', 'lampiranUsers.roles'])->where('hash', $hash)->first();
     if (!$surat) {
         return view('surat-tugas.verify', ['ok' => false]);
     }
@@ -72,7 +72,7 @@ Route::get('/surat-tugas/verify/{hash}/pdf', function ($hash) {
 
 // Preview route for layout testing (development only)
 Route::get('/surat-tugas/preview/{id?}', function ($id = null) {
-    $query = \App\Models\SuratTugas::with(['user.profile', 'survey', 'lampiranUsers.profile']);
+    $query = \App\Models\SuratTugas::with(['user.profile', 'survey', 'lampiranUsers.profile', 'lampiranUsers.roles']);
 
     if ($id) {
         $surat = $query->findOrFail($id);

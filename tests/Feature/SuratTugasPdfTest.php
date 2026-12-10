@@ -21,6 +21,7 @@ class SuratTugasPdfTest extends TestCase
 
         SystemSettings::fake(SystemSettings::defaults());
         Role::firstOrCreate(['name' => 'Mitra', 'guard_name' => 'web']);
+        Role::firstOrCreate(['name' => 'Organik', 'guard_name' => 'web']);
     }
 
     public function test_dompdf_allows_data_uri_protocol_for_inline_images_and_qr(): void
@@ -107,14 +108,23 @@ class SuratTugasPdfTest extends TestCase
         $_dompdf_warnings = [];
 
         $terlampir = User::factory()->create(['name' => 'Terlampir']);
-        $memberWithJabatan = User::factory()->create(['name' => 'Ahmad Mitra']);
-        $memberWithJabatan->profile->update([
+        $memberMitra = User::factory()->create(['name' => 'Ahmad Mitra']);
+        $memberMitra->syncRoles(['Mitra']);
+        $memberMitra->profile->update([
             'full_name' => 'Ahmad Mitra, S.E.',
-            'jabatan' => 'Mitra Statistik',
+            'jabatan' => null,
         ]);
 
-        $memberWithoutJabatan = User::factory()->create(['name' => 'Budi Tanpa Jabatan']);
-        $memberWithoutJabatan->profile->update([
+        $memberOrganik = User::factory()->create(['name' => 'Siti Organik']);
+        $memberOrganik->syncRoles(['Organik']);
+        $memberOrganik->profile->update([
+            'full_name' => 'Siti Organik, S.Stat',
+            'jabatan' => 'Fungsional Umum Subbagian Umum',
+        ]);
+
+        $memberWithoutRoleOrJabatan = User::factory()->create(['name' => 'Budi Tanpa Jabatan']);
+        $memberWithoutRoleOrJabatan->syncRoles([]);
+        $memberWithoutRoleOrJabatan->profile->update([
             'full_name' => 'Budi Tanpa Jabatan',
             'jabatan' => null,
         ]);
@@ -126,7 +136,7 @@ class SuratTugasPdfTest extends TestCase
             'keperluan' => 'Pelaksanaan Survei Sosial Ekonomi Nasional',
             'tanggal' => '2026-11-26',
         ]);
-        $suratTugas->syncLampiranUsers([$memberWithJabatan->id, $memberWithoutJabatan->id]);
+        $suratTugas->syncLampiranUsers([$memberMitra->id, $memberOrganik->id, $memberWithoutRoleOrJabatan->id]);
 
         $service = app(SuratTugasPdfService::class);
         $viewData = $service->buildViewData($suratTugas);
@@ -146,6 +156,9 @@ class SuratTugasPdfTest extends TestCase
         $this->assertStringContainsString('(4)', $html);
         $this->assertStringContainsString('Ahmad Mitra, S.E.', $html);
         $this->assertStringContainsString('Mitra Statistik', $html);
+        $this->assertStringContainsString('Siti Organik, S.Stat', $html);
+        $this->assertStringContainsString('Pegawai Organik', $html);
+        $this->assertStringNotContainsString('Fungsional Umum Subbagian Umum', $html);
         $this->assertStringContainsString('Budi Tanpa Jabatan', $html);
         $this->assertMatchesRegularExpression('/<td[^>]*>\s*-\s*<\/td>/', $html);
 
@@ -210,7 +223,7 @@ class SuratTugasPdfTest extends TestCase
         $response->assertOk();
         $response->assertSee('Lampiran Surat Tugas');
         $response->assertSee('Siti Aminah, A.Md');
-        $response->assertSee('Mitra Pendata');
+        $response->assertSee('Mitra Statistik');
         $response->assertSee($suratTugas->nomor_surat);
 
         $service = app(SuratTugasPdfService::class);

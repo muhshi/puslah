@@ -177,11 +177,11 @@
                                         </tr>
                                     </thead>
                                     <tbody class="divide-y divide-slate-100">
-                                        @foreach ($surat->lampiranUsers as $index => $member)
+                                        @foreach ($surat->lampiranUsers as $member)
                                             <tr class="hover:bg-slate-50/60 transition-colors">
-                                                <td class="py-2.5 px-3 sm:px-4 text-center font-medium text-slate-500">{{ $index + 1 }}</td>
+                                                <td class="py-2.5 px-3 sm:px-4 text-center font-medium text-slate-500">{{ $loop->iteration }}</td>
                                                 <td class="py-2.5 px-3 sm:px-4 font-semibold text-slate-800">{{ $member->profile?->full_name ?: $member->name }}</td>
-                                                <td class="py-2.5 px-3 sm:px-4 text-slate-600">{{ $member->profile?->jabatan ?: '-' }}</td>
+                                                <td class="py-2.5 px-3 sm:px-4 text-slate-600">{{ \App\Models\SuratTugas::resolveLampiranMemberJabatan($member) }}</td>
                                                 <td class="py-2.5 px-3 sm:px-4 text-slate-700">{{ $surat->jabatan ?: 'Petugas Lapangan' }}</td>
                                             </tr>
                                         @endforeach

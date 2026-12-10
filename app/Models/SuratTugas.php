@@ -156,6 +156,26 @@ class SuratTugas extends Model
     }
 
     /**
+     * Resolve display jabatan label for a lampiran member row based on role.
+     */
+    public static function resolveLampiranMemberJabatan(User $member): string
+    {
+        $roles = $member->relationLoaded('roles')
+            ? $member->roles->pluck('name')
+            : $member->roles()->pluck('name');
+
+        if ($roles->contains('Organik')) {
+            return 'Pegawai Organik';
+        }
+
+        if ($roles->contains('Mitra')) {
+            return 'Mitra Statistik';
+        }
+
+        return $member->profile?->jabatan ?: '-';
+    }
+
+    /**
      * Sync attached lampiran members while preserving order and excluding placeholder users.
      *
      * @param  array<int, mixed>  $userIds
