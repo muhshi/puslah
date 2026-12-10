@@ -55,7 +55,7 @@ Route::get('/verify', function () {
 })->name('certificates.verify');
 
 Route::get('/surat-tugas/verify/{hash}', function ($hash) {
-    $surat = \App\Models\SuratTugas::with('user.profile', 'survey')->where('hash', $hash)->first();
+    $surat = \App\Models\SuratTugas::with(['user.profile', 'survey', 'lampiranUsers.profile'])->where('hash', $hash)->first();
     if (!$surat) {
         return view('surat-tugas.verify', ['ok' => false]);
     }

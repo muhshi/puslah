@@ -54,6 +54,13 @@ composer dev
 
 ## Changelog
 
+### 2026-12-10
+- **Lampiran Petugas pada Surat Tugas (`SuratTugas`, `SuratTugasFormFactory`, `SuratTugasPdfService`, `verify.blade.php`):**
+  - **Skema & Relasi Multi-Petugas (`surat_tugas_lampiran`, `SuratTugas`, `User`):** Menambahkan tabel pivot `surat_tugas_lampiran` (dengan kolom `urutan`), relasi `lampiranUsers()` / `lampiranSuratTugas()`, helper `isTerlampirUser()` / `isTerlampirUserId()`, serta `syncLampiranUsers()` untuk sinkronisasi anggota terlampir secara terurut tanpa menyertakan akun placeholder.
+  - **Validasi Bentrok Jadwal Lintas Survei (`SuratTugas::getOverlap()`, `SuratTugasFormFactory`):** Memperluas deteksi bentrok tanggal penugasan ke seluruh survei (tanpa dibatasi `survey_id`) baik untuk pegawai utama (`user_id`) maupun anggota terlampir pada `surat_tugas_lampiran`, serta menyaring opsi pilihan petugas agar mengecualikan akun placeholder dan petugas yang sedang bentrok.
+  - **Form & Tabel Filament (`SuratTugasFormFactory`, `SuratTugasResource`, `CreateSuratTugas`, `EditSuratTugas`):** Menambahkan field multi-pilih **Daftar Petugas Terlampir** (`lampiran_user_ids`) saat pegawai dipilih bertipe `Terlampir`/`Lampiran` (wajib saat membuat baru atau mengubah ST biasa menjadi `Terlampir`, sambil tetap mendukung edit ST `Terlampir` lama yang belum punya pivot), persistensi pivot saat create/edit, serta badge jumlah petugas pada kolom tabel `Pegawai`.
+  - **Render Lampiran PDF, Preview, Bulk ZIP, & Verifikasi QR (`SuratTugasPdfService`, `pdf_table_layout.blade.php`, `GenerateBulkSuratTugasZip`, `routes/web.php`, `verify.blade.php`):** Memusatkan penyusunan view data pada `SuratTugasPdfService::buildViewData()`, menambahkan halaman **Lampiran Surat Tugas** 4 kolom (`NO`, `N A M A`, `JABATAN`, `BERTUGAS SEBAGAI`) pada PDF dan preview dengan pemisah halaman rapi untuk lampiran multi-halaman, serta menampilkan kartu **Daftar Petugas Terlampir** beserta jumlah petugas pada halaman verifikasi QR `/surat-tugas/verify/{hash}`.
+
 ### 2026-12-08
 - **Ketahanan Feedback & Indikator Loading Bot Telegram Bukti Dukung Harian (`SafePolling`, `DailyActivityTelegramHandler`):**
   - **Pemulihan Koneksi Database & Fallback Error (`SafePolling`):** Menambahkan pengecekan/reconnect koneksi database (`SELECT 1` → `DB::reconnect()`) sebelum memproses setiap update pada daemon long-polling agar terhindar dari `MySQL server has gone away`, serta mengirim notifikasi kendala sementara ke pengguna bila terjadi exception tak terduga.

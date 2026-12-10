@@ -155,6 +155,42 @@
                         </div>
                     </div>
 
+                    @if ($surat->lampiranUsers->isNotEmpty())
+                        {{-- 1b. Daftar Petugas Terlampir --}}
+                        <div class="bg-white rounded-2xl border border-slate-200/90 shadow-sm overflow-hidden">
+                            <div class="px-4 sm:px-5 py-3.5 bg-slate-50/80 border-b border-slate-200/80 flex items-center justify-between gap-2">
+                                <div class="flex items-center gap-2">
+                                    <span class="w-2 h-2 rounded-full bg-blue-600 shrink-0"></span>
+                                    <h3 class="text-xs sm:text-sm font-bold text-slate-800 tracking-tight">
+                                        Daftar Petugas Terlampir ({{ $surat->lampiranUsers->count() }} Orang)
+                                    </h3>
+                                </div>
+                            </div>
+                            <div class="overflow-x-auto">
+                                <table class="w-full text-left border-collapse text-xs sm:text-sm">
+                                    <thead>
+                                        <tr class="bg-slate-50/50 border-b border-slate-200/80 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                                            <th class="py-2.5 px-3 sm:px-4 w-12 text-center">No</th>
+                                            <th class="py-2.5 px-3 sm:px-4">Nama</th>
+                                            <th class="py-2.5 px-3 sm:px-4">Jabatan</th>
+                                            <th class="py-2.5 px-3 sm:px-4">Bertugas Sebagai</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody class="divide-y divide-slate-100">
+                                        @foreach ($surat->lampiranUsers as $index => $member)
+                                            <tr class="hover:bg-slate-50/60 transition-colors">
+                                                <td class="py-2.5 px-3 sm:px-4 text-center font-medium text-slate-500">{{ $index + 1 }}</td>
+                                                <td class="py-2.5 px-3 sm:px-4 font-semibold text-slate-800">{{ $member->profile?->full_name ?: $member->name }}</td>
+                                                <td class="py-2.5 px-3 sm:px-4 text-slate-600">{{ $member->profile?->jabatan ?: '-' }}</td>
+                                                <td class="py-2.5 px-3 sm:px-4 text-slate-700">{{ $surat->jabatan ?: 'Petugas Lapangan' }}</td>
+                                            </tr>
+                                        @endforeach
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    @endif
+
                     {{-- 2. Detail Tugas / Keperluan --}}
                     <div class="bg-slate-50/80 rounded-2xl p-4 sm:p-5 border border-slate-200/80 space-y-4">
                         <div>
