@@ -198,9 +198,15 @@ class SuratTugasFormFactory
                     $outer->where(function ($eligible) {
                         $eligible->where('is_multiple', true)
                             ->orWhereHas('participants', function ($participants) {
-                                $participants->whereDoesntHave('suratTugas', function ($suratTugas) {
-                                    $suratTugas->whereColumn('surat_tugas.survey_id', 'surveys.id');
-                                });
+                                $participants
+                                    ->whereRaw('LOWER(users.name) NOT LIKE ?', ['%terlampir%'])
+                                    ->whereRaw('LOWER(users.name) NOT LIKE ?', ['%lampiran%'])
+                                    ->whereDoesntHave('suratTugas', function ($suratTugas) {
+                                        $suratTugas->whereColumn('surat_tugas.survey_id', 'surveys.id');
+                                    })
+                                    ->whereDoesntHave('lampiranSuratTugas', function ($lampiranSuratTugas) {
+                                        $lampiranSuratTugas->whereColumn('surat_tugas.survey_id', 'surveys.id');
+                                    });
                             });
                     });
                 }

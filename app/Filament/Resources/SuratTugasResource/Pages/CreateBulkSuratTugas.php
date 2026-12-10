@@ -2,36 +2,39 @@
 
 namespace App\Filament\Resources\SuratTugasResource\Pages;
 
-use Filament\Schemas\Schema;
-use Filament\Schemas\Components\Section;
-use Filament\Forms\Components\Select;
-use App\Models\Survey;
-use Filament\Schemas\Components\Utilities\Set;
-use Carbon\Carbon;
-use App\Models\SurveyUser;
-use Filament\Schemas\Components\Utilities\Get;
-use Filament\Schemas\Components\Group;
-use Filament\Forms\Components\ToggleButtons;
-use Filament\Forms\Components\TextInput;
-use Filament\Forms\Components\Hidden;
-use Filament\Forms\Components\Textarea;
-use Filament\Forms\Components\DatePicker;
-use Filament\Forms\Components\Toggle;
-use Filament\Infolists\Components\TextEntry;
-use Illuminate\Support\HtmlString;
-use App\Models\UserProfile;
-use Exception;
-use App\Services\SuratTugasNumberingService;
 use App\Filament\Resources\SuratTugasResource;
 use App\Filament\Resources\SuratTugasResource\Support\SuratTugasFormFactory;
 use App\Models\SuratTugas;
+use App\Models\Survey;
+use App\Models\SurveyUser;
 use App\Models\User;
+use App\Models\UserProfile;
+use App\Services\SuratTugasNumberingService;
 use App\Settings\SystemSettings;
-use Filament\Notifications\Notification;
-use Filament\Resources\Pages\Page;
+use Carbon\Carbon;
+use Exception;
+use Filament\Actions\Action;
+use Filament\Forms\Components\CheckboxList;
+use Filament\Forms\Components\DatePicker;
+use Filament\Forms\Components\Hidden;
+use Filament\Forms\Components\Select;
+use Filament\Forms\Components\Textarea;
+use Filament\Forms\Components\TextInput;
+use Filament\Forms\Components\Toggle;
+use Filament\Forms\Components\ToggleButtons;
 use Filament\Forms\Concerns\InteractsWithForms;
 use Filament\Forms\Contracts\HasForms;
+use Filament\Infolists\Components\TextEntry;
+use Filament\Notifications\Notification;
+use Filament\Resources\Pages\Page;
+use Filament\Schemas\Components\Actions;
+use Filament\Schemas\Components\Group;
+use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\Utilities\Get;
+use Filament\Schemas\Components\Utilities\Set;
+use Filament\Schemas\Schema;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\HtmlString;
 
 class CreateBulkSuratTugas extends Page implements HasForms
 {
@@ -42,6 +45,8 @@ class CreateBulkSuratTugas extends Page implements HasForms
     protected static ?string $title = 'Buat Surat Tugas Kolektif';
 
     public ?array $data = [];
+
+    public bool $wasTerlampirSelected = false;
 
     public function mount(): void
     {
@@ -55,6 +60,8 @@ class CreateBulkSuratTugas extends Page implements HasForms
             'sumber_jabatan' => 'database',
             'kode_klasifikasi' => 'KP.650',
             'nomor_urut_mulai' => $nextNumber,
+            'lampiran_user_ids' => [],
+            'jabatan_lampiran' => 'Petugas Lapangan',
         ];
 
         $preselectedSurveyId = request()->integer('survey_id');
@@ -97,6 +104,9 @@ class CreateBulkSuratTugas extends Page implements HasForms
                                 // Reset user selections when survey changes
                                 $set('mitra_user_ids', []);
                                 $set('pegawai_bps_user_ids', []);
+                                $set('lampiran_user_ids', []);
+                                $set('jabatan_lampiran', 'Petugas Lapangan');
+                                $this->wasTerlampirSelected = false;
 
                                 // Auto-fill keperluan, dates, and location
                                 if ($state) {
@@ -113,14 +123,17 @@ class CreateBulkSuratTugas extends Page implements HasForms
                                         ->whereHas('user.roles', fn($q) => $q->where('name', 'Organik'));
 
                                     if (!$survey->is_multiple) {
-                                        $queryMitra->where(function ($q) use ($state) {
-                                            $q->whereHas('user', fn($uq) => $uq->where('name', 'like', '%Terlampir%'))
-                                              ->orWhereDoesntHave('user.suratTugas', fn($sq) => $sq->where('survey_id', $state));
-                                        });
-                                        $queryOrganik->where(function ($q) use ($state) {
-                                            $q->whereHas('user', fn($uq) => $uq->where('name', 'like', '%Terlampir%'))
-                                              ->orWhereDoesntHave('user.suratTugas', fn($sq) => $sq->where('survey_id', $state));
-                                        });
+                                        $applyRemaining = function ($q) use ($state) {
+                                            $q->whereHas('user', function ($uq) {
+                                                $uq->whereRaw('LOWER(name) LIKE ?', ['%terlampir%'])
+                                                    ->orWhereRaw('LOWER(name) LIKE ?', ['%lampiran%']);
+                                            })->orWhere(function ($sub) use ($state) {
+                                                $sub->whereDoesntHave('user.suratTugas', fn($sq) => $sq->where('survey_id', $state))
+                                                    ->whereDoesntHave('user.lampiranSuratTugas', fn($lq) => $lq->where('surat_tugas.survey_id', $state));
+                                            });
+                                        };
+                                        $queryMitra->where($applyRemaining);
+                                        $queryOrganik->where($applyRemaining);
                                     }
 
                                     $hasMitra = $queryMitra->exists();
@@ -142,6 +155,7 @@ class CreateBulkSuratTugas extends Page implements HasForms
                             ->multiple()
                             ->searchable()
                             ->preload()
+                            ->live()
                             ->options(function (Get $get) {
                                 $surveyId = $get('survey_id');
                                 if (! $surveyId) {
@@ -150,6 +164,7 @@ class CreateBulkSuratTugas extends Page implements HasForms
 
                                 return SuratTugasFormFactory::getSurveyParticipantOptions((int) $surveyId, 'Mitra');
                             })
+                            ->afterStateUpdated(fn (Get $get, Set $set) => $this->handleTerlampirSelectionChange($get, $set))
                             ->disabled(fn(Get $get) => !$get('survey_id'))
                             ->helperText('Hanya peserta terdaftar dengan role Mitra'),
 
@@ -158,6 +173,7 @@ class CreateBulkSuratTugas extends Page implements HasForms
                             ->multiple()
                             ->searchable()
                             ->preload()
+                            ->live()
                             ->options(function (Get $get) {
                                 $surveyId = $get('survey_id');
                                 if (! $surveyId) {
@@ -166,8 +182,59 @@ class CreateBulkSuratTugas extends Page implements HasForms
 
                                 return SuratTugasFormFactory::getSurveyParticipantOptions((int) $surveyId, 'Organik');
                             })
+                            ->afterStateUpdated(fn (Get $get, Set $set) => $this->handleTerlampirSelectionChange($get, $set))
                             ->disabled(fn(Get $get) => !$get('survey_id'))
                             ->helperText('Hanya peserta terdaftar dengan role Organik'),
+
+                        Hidden::make('lampiran_user_ids')
+                            ->default([]),
+
+                        Hidden::make('jabatan_lampiran')
+                            ->default('Petugas Lapangan'),
+
+                        Section::make('Daftar Petugas Lampiran (Untuk Surat Tugas Terlampir)')
+                            ->columnSpanFull()
+                            ->visible(fn (Get $get) => $this->hasTerlampirSelected($get))
+                            ->schema([
+                                TextEntry::make('lampiran_summary')
+                                    ->hiddenLabel()
+                                    ->state(function (Get $get): HtmlString {
+                                        $ids = collect($get('lampiran_user_ids') ?? [])
+                                            ->filter(fn (mixed $id): bool => is_scalar($id) && (int) $id > 0)
+                                            ->map(fn (mixed $id): int => (int) $id)
+                                            ->unique()
+                                            ->values();
+
+                                        if ($ids->isEmpty()) {
+                                            return new HtmlString(
+                                                '<div class="text-danger-600 dark:text-danger-400 text-sm font-medium">'
+                                                . 'Belum ada petugas lampiran yang dipilih. Klik tombol di bawah untuk memilih daftar petugas lampiran.'
+                                                . '</div>'
+                                            );
+                                        }
+
+                                        $namesById = User::whereIn('id', $ids->all())->pluck('name', 'id');
+                                        $orderedNames = $ids
+                                            ->map(fn (int $id): string => e((string) ($namesById->get($id) ?? "#{$id}")))
+                                            ->all();
+                                        $jabatanLampiran = e((string) ($get('jabatan_lampiran') ?: 'Petugas Lapangan'));
+
+                                        return new HtmlString(
+                                            '<div class="text-sm space-y-1">'
+                                            . '<div><strong>' . count($orderedNames) . ' petugas terlampir</strong> · Bertugas sebagai: <strong>' . $jabatanLampiran . '</strong></div>'
+                                            . '<div class="text-gray-600 dark:text-gray-400">' . implode(', ', $orderedNames) . '</div>'
+                                            . '</div>'
+                                        );
+                                    }),
+
+                                Actions::make([
+                                    Action::make('open_lampiran_modal')
+                                        ->label(fn (Get $get) => count($get('lampiran_user_ids') ?? []) > 0 ? 'Ubah Daftar Lampiran' : 'Pilih Petugas Lampiran')
+                                        ->icon('heroicon-o-users')
+                                        ->color('primary')
+                                        ->action(fn () => $this->mountAction('selectLampiranUsers')),
+                                ]),
+                            ]),
                     ])->columns(2),
 
                 Section::make('Data Surat (Berlaku untuk Semua)')
@@ -249,9 +316,10 @@ class CreateBulkSuratTugas extends Page implements HasForms
                                 TextEntry::make('range_info')
                                     ->label('Preview Range Nomor')
                                     ->state(function (Get $get) {
-                                        $mitraCount = count($get('mitra_user_ids') ?? []);
-                                        $pegawaiCount = count($get('pegawai_bps_user_ids') ?? []);
-                                        $totalPegawai = $mitraCount + $pegawaiCount;
+                                        $totalPegawai = count(array_unique(array_merge(
+                                            $get('mitra_user_ids') ?? [],
+                                            $get('pegawai_bps_user_ids') ?? []
+                                        )));
                                         $start = (int) ($get('nomor_urut_mulai') ?? 1);
 
                                         // Check if starting number already exists
@@ -329,14 +397,88 @@ class CreateBulkSuratTugas extends Page implements HasForms
             ->statePath('data');
     }
 
+    public function selectLampiranUsersAction(): Action
+    {
+        return Action::make('selectLampiranUsers')
+            ->modalHeading('Pilih Daftar Petugas Lampiran')
+            ->modalDescription('Centang pegawai/mitra yang akan dicantumkan di halaman lampiran Surat Tugas.')
+            ->modalSubmitActionLabel('Simpan Daftar Lampiran')
+            ->modalWidth('2xl')
+            ->schema([
+                CheckboxList::make('lampiran_user_ids')
+                    ->label('Daftar Petugas Lampiran')
+                    ->options(function () {
+                        $surveyId = $this->data['survey_id'] ?? null;
+
+                        return SuratTugasFormFactory::getLampiranParticipantOptions($surveyId ? (int) $surveyId : null);
+                    })
+                    ->searchable()
+                    ->bulkToggleable()
+                    ->columns(2)
+                    ->required()
+                    ->default(fn () => $this->data['lampiran_user_ids'] ?? []),
+                TextInput::make('jabatan_lampiran')
+                    ->label('Bertugas Sebagai (Kolom Tabel Lampiran)')
+                    ->default(function () {
+                        if (($this->data['sumber_jabatan'] ?? 'database') === 'manual' && filled($this->data['jabatan'] ?? null)) {
+                            return $this->data['jabatan'];
+                        }
+
+                        return $this->data['jabatan_lampiran'] ?? 'Petugas Lapangan';
+                    })
+                    ->required()
+                    ->maxLength(255)
+                    ->helperText('Ditampilkan di kolom "BERTUGAS SEBAGAI" pada lampiran PDF dan halaman verifikasi QR.'),
+            ])
+            ->action(function (array $data): void {
+                $this->data['lampiran_user_ids'] = collect($data['lampiran_user_ids'] ?? [])
+                    ->filter(fn (mixed $id): bool => is_scalar($id) && (int) $id > 0)
+                    ->map(fn (mixed $id): int => (int) $id)
+                    ->unique()
+                    ->values()
+                    ->all();
+
+                $this->data['jabatan_lampiran'] = filled($data['jabatan_lampiran'] ?? null)
+                    ? (string) $data['jabatan_lampiran']
+                    : 'Petugas Lapangan';
+            });
+    }
+
+    protected function hasTerlampirSelected(Get $get): bool
+    {
+        $selectedIds = array_merge(
+            $get('mitra_user_ids') ?? [],
+            $get('pegawai_bps_user_ids') ?? []
+        );
+
+        return SuratTugas::containsTerlampirUserId($selectedIds);
+    }
+
+    protected function handleTerlampirSelectionChange(Get $get, Set $set): void
+    {
+        $isSelected = $this->hasTerlampirSelected($get);
+
+        if ($isSelected && ! $this->wasTerlampirSelected) {
+            $this->wasTerlampirSelected = true;
+            $this->mountAction('selectLampiranUsers');
+
+            return;
+        }
+
+        if (! $isSelected) {
+            $this->wasTerlampirSelected = false;
+            $set('lampiran_user_ids', []);
+        }
+    }
+
     public function create(): void
     {
         $data = $this->form->getState();
 
-        // Merge user IDs from both Mitra and Pegawai BPS
+        // Merge & deduplicate user IDs from both Mitra and Pegawai BPS
         $mitraIds = $data['mitra_user_ids'] ?? [];
         $pegawaiIds = $data['pegawai_bps_user_ids'] ?? [];
-        $userIds = array_merge($mitraIds, $pegawaiIds);
+        $userIds = array_values(array_unique(array_map('intval', array_merge($mitraIds, $pegawaiIds))));
 
         if (empty($userIds)) {
             Notification::make()
@@ -344,6 +486,46 @@ class CreateBulkSuratTugas extends Page implements HasForms
                 ->danger()
                 ->send();
             return;
+        }
+
+        $lampiranUserIds = collect($data['lampiran_user_ids'] ?? [])
+            ->filter(fn (mixed $id): bool => is_scalar($id) && (int) $id > 0)
+            ->map(fn (mixed $id): int => (int) $id)
+            ->unique()
+            ->values()
+            ->all();
+
+        $users = User::whereIn('id', $userIds)->get()->keyBy('id');
+        $terlampirUserIds = $users
+            ->filter(fn (User $user): bool => SuratTugas::isTerlampirUser($user))
+            ->keys()
+            ->all();
+        $regularUserIds = array_values(array_diff($userIds, $terlampirUserIds));
+        $abaikanValidasi = $data['abaikan_validasi'] ?? false;
+
+        if (! empty($terlampirUserIds)) {
+            if (empty($lampiranUserIds)) {
+                Notification::make()
+                    ->title('Pilih minimal 1 petugas lampiran untuk Surat Tugas Terlampir')
+                    ->danger()
+                    ->send();
+                $this->mountAction('selectLampiranUsers');
+                return;
+            }
+
+            if (! $abaikanValidasi) {
+                $sameBatchConflicts = array_values(array_intersect($lampiranUserIds, $regularUserIds));
+                if (! empty($sameBatchConflicts)) {
+                    $conflictUser = $users->get($sameBatchConflicts[0]);
+                    $conflictName = $conflictUser ? $conflictUser->name : 'Pegawai';
+                    Notification::make()
+                        ->title('Gagal membuat surat tugas')
+                        ->body("Pegawai {$conflictName} tidak dapat dibuatkan Surat Tugas individu dan dimasukkan ke Lampiran sekaligus pada waktu yang sama.")
+                        ->danger()
+                        ->send();
+                    return;
+                }
+            }
         }
 
         $settings = app(SystemSettings::class);
@@ -360,16 +542,24 @@ class CreateBulkSuratTugas extends Page implements HasForms
 
         $sumberJabatan = $data['sumber_jabatan'] ?? 'database';
         $jabatanManual = $data['jabatan'] ?? '-';
+        $jabatanLampiran = filled($data['jabatan_lampiran'] ?? null)
+            ? (string) $data['jabatan_lampiran']
+            : 'Petugas Lapangan';
 
-        // Pre-load users and profiles to prevent N+1 queries inside the loop
+        // Pre-load profiles to prevent N+1 queries inside the loop
         $profiles = ($sumberJabatan === 'database')
             ? UserProfile::whereIn('user_id', $userIds)->get()->keyBy('user_id')
             : collect();
-        $users = User::whereIn('id', $userIds)->get()->keyBy('id');
 
         try {
-            DB::transaction(function () use ($userIds, $data, $settings, $prefix, $office, $klasifikasi, $year, &$currentUrut, $usedNumbers, $sumberJabatan, $jabatanManual, $profiles, $users) {
-                $abaikanValidasi = $data['abaikan_validasi'] ?? false;
+            DB::transaction(function () use ($userIds, $data, $settings, $klasifikasi, $year, &$currentUrut, $usedNumbers, $sumberJabatan, $jabatanManual, $jabatanLampiran, $profiles, $users, $terlampirUserIds, $lampiranUserIds, $abaikanValidasi) {
+                if (! $abaikanValidasi && ! empty($terlampirUserIds)) {
+                    if ($conflict = SuratTugas::getFirstLampiranOverlap($lampiranUserIds, $data['survey_id'] ?? null, $data['waktu_mulai'] ?? null, $data['waktu_selesai'] ?? null)) {
+                        $overlapMsg = SuratTugas::formatOverlapMessage($conflict['user']->name, $conflict['overlap']);
+                        throw new Exception("Overlap: {$overlapMsg}");
+                    }
+                }
+
                 foreach ($userIds as $userId) {
                     if (!$abaikanValidasi && ($overlap = SuratTugas::getOverlap($userId, $data['survey_id'] ?? null, $data['waktu_mulai'] ?? null, $data['waktu_selesai'] ?? null))) {
                         $user = $users->get($userId);
@@ -386,13 +576,16 @@ class CreateBulkSuratTugas extends Page implements HasForms
 
                     $nomorSurat = SuratTugasNumberingService::formatNomorSurat($currentUrut, $klasifikasi, $year);
 
-                    $jabatanPegawai = $jabatanManual;
-                    if ($sumberJabatan === 'database') {
-                        $profile = $profiles->get($userId);
-                        $jabatanPegawai = $profile && !empty($profile->jabatan) ? $profile->jabatan : '-';
+                    $isTerlampir = in_array($userId, $terlampirUserIds, true);
+                    if ($isTerlampir) {
+                        $jabatanPegawai = $sumberJabatan === 'manual' ? $jabatanManual : $jabatanLampiran;
+                    } else {
+                        $jabatanPegawai = $jabatanManual;
+                        if ($sumberJabatan === 'database') {
+                            $profile = $profiles->get($userId);
+                            $jabatanPegawai = $profile && !empty($profile->jabatan) ? $profile->jabatan : '-';
+                        }
                     }
-
-
 
                     $suratTugas = SuratTugas::create([
                         'user_id' => $userId,
@@ -414,6 +607,9 @@ class CreateBulkSuratTugas extends Page implements HasForms
                         'created_by' => auth()->id(),
                     ]);
 
+                    if ($isTerlampir) {
+                        $suratTugas->syncLampiranUsers($lampiranUserIds);
+                    }
                 }
             });
 

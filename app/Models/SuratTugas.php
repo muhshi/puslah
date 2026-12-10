@@ -125,11 +125,34 @@ class SuratTugas extends Model
      */
     public static function isTerlampirUserId(mixed $userId): bool
     {
-        if (blank($userId)) {
+        if (blank($userId) || ! is_scalar($userId)) {
             return false;
         }
 
         return self::isTerlampirUser(User::find($userId));
+    }
+
+    /**
+     * Check whether any ID in the given list belongs to a "Terlampir" / "Lampiran" placeholder user.
+     *
+     * @param  array<int, mixed>  $userIds
+     */
+    public static function containsTerlampirUserId(array $userIds): bool
+    {
+        $cleanIds = collect($userIds)
+            ->filter(fn (mixed $id): bool => is_scalar($id) && (int) $id > 0)
+            ->map(fn (mixed $id): int => (int) $id)
+            ->unique()
+            ->values();
+
+        if ($cleanIds->isEmpty()) {
+            return false;
+        }
+
+        return User::query()
+            ->whereIn('id', $cleanIds->all())
+            ->get(['id', 'name'])
+            ->contains(fn (User $user): bool => self::isTerlampirUser($user));
     }
 
     /**
