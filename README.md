@@ -54,6 +54,11 @@ composer dev
 
 ## Changelog
 
+### 2026-12-13
+- **Tombol Expand Semua Wadah KIPAPP di Bot Telegram (`TelegramWadahService`, `DailyActivityTelegramHandler`, `routes/telegram.php`):**
+  - `TelegramWadahService::buildWadahQuickKeyboard()` tetap menampilkan 6 wadah terbaru pada awalnya, lalu menampilkan tombol `📋 Tampilkan Semua (+N)` (`wadah_more:{activityId}:1`) bila jumlah wadah aktif user lebih dari 6, serta tombol `🔼 Ringkas (6 Wadah)` (`wadah_more:{activityId}:0`) saat mode tampil semua aktif.
+  - Menambahkan handler `handleWadahMoreCallback` di `DailyActivityTelegramHandler` + rute callback `wadah_more:{activityId}:{expand}` di `routes/telegram.php`, serta mempertahankan status *expanded* ketika user menekan tombol pilih wadah (`wadah_assign`).
+
 ### 2026-12-10
 - **Lampiran Petugas pada Surat Tugas (`SuratTugas`, `SuratTugasFormFactory`, `SuratTugasPdfService`, `verify.blade.php`):**
   - **Skema & Relasi Multi-Petugas (`surat_tugas_lampiran`, `SuratTugas`, `User`):** Menambahkan tabel pivot `surat_tugas_lampiran` (dengan kolom `urutan`), relasi `lampiranUsers()` / `lampiranSuratTugas()`, helper `isTerlampirUser()` / `isTerlampirUserId()`, serta `syncLampiranUsers()` untuk sinkronisasi anggota terlampir secara terurut tanpa menyertakan akun placeholder.

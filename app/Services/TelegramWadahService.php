@@ -255,12 +255,23 @@ class TelegramWadahService
 
     /**
      * Buat inline keyboard pilih wadah 1-klik untuk satu kegiatan (callback_data <= 64 byte).
+     * Awalnya tampilkan maksimal 6 wadah terbaru, disertai tombol "Tampilkan Semua" bila wadah > 6.
      *
      * @param  array<int, int>  $selectedReportIds
      */
-    public function buildWadahQuickKeyboard(User $user, int $activityId, array $selectedReportIds = []): InlineKeyboardMarkup
-    {
-        $reports = $this->listUserWadah($user)->take(6);
+    public function buildWadahQuickKeyboard(
+        User $user,
+        int $activityId,
+        array $selectedReportIds = [],
+        bool $showAll = false,
+    ): InlineKeyboardMarkup {
+        $initialLimit = 6;
+        $maxExpanded = 96; // Batas aman inline keyboard Telegram (maks 100 tombol)
+
+        $allReports = $this->listUserWadah($user);
+        $totalCount = $allReports->count();
+        $reports = $showAll ? $allReports->take($maxExpanded) : $allReports->take($initialLimit);
+
         $markup = InlineKeyboardMarkup::make();
 
         $row = [];
@@ -282,6 +293,25 @@ class TelegramWadahService
 
         if ($row !== []) {
             $markup->addRow(...$row);
+        }
+
+        if ($totalCount > $initialLimit) {
+            if (!$showAll) {
+                $remaining = $totalCount - $initialLimit;
+                $markup->addRow(
+                    InlineKeyboardButton::make(
+                        text: "📋 Tampilkan Semua (+{$remaining})",
+                        callback_data: "wadah_more:{$activityId}:1"
+                    )
+                );
+            } else {
+                $markup->addRow(
+                    InlineKeyboardButton::make(
+                        text: '🔼 Ringkas (6 Wadah)',
+                        callback_data: "wadah_more:{$activityId}:0"
+                    )
+                );
+            }
         }
 
         $markup->addRow(

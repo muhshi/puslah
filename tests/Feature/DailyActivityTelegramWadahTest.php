@@ -457,4 +457,131 @@ class DailyActivityTelegramWadahTest extends TestCase
         $this->assertStringNotContainsString('Puslah', $unauthBody);
         $this->assertStringNotContainsString('Profil', $unauthBody);
     }
+
+    public function test_build_wadah_quick_keyboard_shows_initial_six_with_more_button_and_expands_all(): void
+    {
+        $service = app(TelegramWadahService::class);
+        $wadahs = [];
+        for ($i = 1; $i <= 9; $i++) {
+            $wadahs[] = $service->createWadah($this->user, "Wadah Kegiatan {$i}", "tag{$i}");
+        }
+
+        $activity = DailyActivity::create([
+            'user_id' => $this->user->id,
+            'activity_date' => '2026-12-13',
+            'raw_content' => 'Uji tombol more wadah',
+            'final_content' => 'Uji tombol more wadah',
+            'status' => 'submitted',
+            'source' => 'telegram',
+        ]);
+
+        // Default: shows 6 wadah + More (+3) + Buat Wadah Baru
+        $compactKeyboard = $service->buildWadahQuickKeyboard($this->user, $activity->id);
+        $compactCallbacks = [];
+        foreach ($compactKeyboard->inline_keyboard as $row) {
+            foreach ($row as $button) {
+                $cb = (string) $button->callback_data;
+                $this->assertLessThanOrEqual(64, strlen($cb));
+                $compactCallbacks[] = $cb;
+            }
+        }
+
+        $assignCompact = array_values(array_filter($compactCallbacks, fn ($c) => str_starts_with($c, 'wadah_assign:')));
+        $this->assertCount(6, $assignCompact);
+        $this->assertContains("wadah_more:{$activity->id}:1", $compactCallbacks);
+        $this->assertContains("wadah_new:{$activity->id}", $compactCallbacks);
+
+        $compactJson = json_encode($compactKeyboard->toArray());
+        $this->assertStringContainsString('+3', (string) $compactJson);
+
+        // Expanded: shows all 9 wadah + Ringkas + Buat Wadah Baru
+        $expandedKeyboard = $service->buildWadahQuickKeyboard($this->user, $activity->id, [$wadahs[0]->id], true);
+        $expandedCallbacks = [];
+        foreach ($expandedKeyboard->inline_keyboard as $row) {
+            foreach ($row as $button) {
+                $cb = (string) $button->callback_data;
+                $this->assertLessThanOrEqual(64, strlen($cb));
+                $expandedCallbacks[] = $cb;
+            }
+        }
+
+        $assignExpanded = array_values(array_filter($expandedCallbacks, fn ($c) => str_starts_with($c, 'wadah_assign:')));
+        $this->assertCount(9, $assignExpanded);
+        $this->assertContains("wadah_more:{$activity->id}:0", $expandedCallbacks);
+        $this->assertContains("wadah_new:{$activity->id}", $expandedCallbacks);
+    }
+
+    public function test_wadah_more_callback_expands_and_collapses_and_assign_preserves_expanded_state(): void
+    {
+        $service = app(TelegramWadahService::class);
+        $wadahs = [];
+        for ($i = 1; $i <= 8; $i++) {
+            $wadahs[] = $service->createWadah($this->user, "Wadah Ke-{$i}", "wadah{$i}");
+        }
+
+        $activity = DailyActivity::create([
+            'user_id' => $this->user->id,
+            'activity_date' => '2026-12-13',
+            'raw_content' => 'Kegiatan test expand',
+            'final_content' => 'Kegiatan test expand',
+            'status' => 'submitted',
+            'source' => 'telegram',
+        ]);
+
+        /** @var \SergiX44\Nutgram\Testing\FakeNutgram $bot */
+        $bot = app(Nutgram::class);
+
+        // 1. Expand via wadah_more:{id}:1
+        $bot->hearUpdateType(UpdateType::CALLBACK_QUERY, [
+            'from' => ['id' => 111222333, 'first_name' => 'Budi'],
+            'message' => [
+                'message_id' => 6001,
+                'chat' => ['id' => 111222333, 'type' => 'private'],
+                'from' => ['id' => 111222333, 'first_name' => 'Budi'],
+                'date' => time(),
+            ],
+            'data' => "wadah_more:{$activity->id}:1",
+        ])->reply();
+
+        $history = $bot->getRequestHistory();
+        $expandBody = (string) end($history)['request']->getBody();
+        $this->assertStringContainsString("wadah_assign:{$activity->id}:{$wadahs[0]->id}", $expandBody);
+        $this->assertStringContainsString("wadah_assign:{$activity->id}:{$wadahs[7]->id}", $expandBody);
+        $this->assertStringContainsString("wadah_more:{$activity->id}:0", $expandBody);
+
+        // 2. Assign oldest wadah while expanded -> keyboard stays expanded
+        $bot->hearUpdateType(UpdateType::CALLBACK_QUERY, [
+            'from' => ['id' => 111222333, 'first_name' => 'Budi'],
+            'message' => [
+                'message_id' => 6001,
+                'chat' => ['id' => 111222333, 'type' => 'private'],
+                'from' => ['id' => 111222333, 'first_name' => 'Budi'],
+                'date' => time(),
+            ],
+            'data' => "wadah_assign:{$activity->id}:{$wadahs[0]->id}",
+        ])->reply();
+
+        $history = $bot->getRequestHistory();
+        $assignBody = (string) end($history)['request']->getBody();
+        $this->assertTrue($activity->fresh()->sharedWorkReports->contains($wadahs[0]->id));
+        $this->assertStringContainsString("wadah_assign:{$activity->id}:{$wadahs[0]->id}", $assignBody);
+        $this->assertStringContainsString("wadah_more:{$activity->id}:0", $assignBody);
+
+        // 3. Collapse via wadah_more:{id}:0
+        $bot->hearUpdateType(UpdateType::CALLBACK_QUERY, [
+            'from' => ['id' => 111222333, 'first_name' => 'Budi'],
+            'message' => [
+                'message_id' => 6001,
+                'chat' => ['id' => 111222333, 'type' => 'private'],
+                'from' => ['id' => 111222333, 'first_name' => 'Budi'],
+                'date' => time(),
+            ],
+            'data' => "wadah_more:{$activity->id}:0",
+        ])->reply();
+
+        $history = $bot->getRequestHistory();
+        $collapseBody = (string) end($history)['request']->getBody();
+        $this->assertStringContainsString("wadah_more:{$activity->id}:1", $collapseBody);
+        $this->assertStringNotContainsString("wadah_more:{$activity->id}:0", $collapseBody);
+    }
 }

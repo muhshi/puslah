@@ -74,6 +74,7 @@ $bot->onMessageType(MessageType::AUDIO, [$handler, 'handleVoiceMessage']);
 // Handling callback query (AI Polish & Wadah KIPAPP)
 $bot->onCallbackQueryData('ai_polish:{id}', [$handler, 'handleAiPolishCallback']);
 $bot->onCallbackQueryData('wadah_assign:{activityId}:{reportId}', [$handler, 'handleWadahAssignCallback']);
+$bot->onCallbackQueryData('wadah_more:{activityId}:{expand}', [$handler, 'handleWadahMoreCallback']);
 $bot->onCallbackQueryData('wadah_new:{activityId}', [$handler, 'handleWadahNewCallback']);
 $bot->onCallbackQueryData('wadah_pick_act:{activityId}', [$handler, 'handleWadahPickActivityCallback']);
 $bot->onCallbackQueryData('wadah_kipapp_month:{ym}', [$handler, 'handleKipappMonthCallback']);

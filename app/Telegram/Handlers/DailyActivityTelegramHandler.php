@@ -1651,7 +1651,8 @@ class DailyActivityTelegramHandler
 
         $cbMsg = $bot->callbackQuery()?->message;
         if ($cbMsg && !empty($cbMsg->message_id)) {
-            $updatedKeyboard = $this->wadahService()->buildWadahQuickKeyboard($user, $activity->id, $selectedIds);
+            $showAll = $this->isWadahKeyboardExpanded($user->id, $activity->id, $cbMsg);
+            $updatedKeyboard = $this->wadahService()->buildWadahQuickKeyboard($user, $activity->id, $selectedIds, $showAll);
             try {
                 $bot->editMessageReplyMarkup(
                     chat_id: $bot->chatId(),
@@ -1662,6 +1663,83 @@ class DailyActivityTelegramHandler
                 Log::info('Update keyboard wadah_assign skipped: ' . $e->getMessage());
             }
         }
+    }
+
+    /**
+     * Handle callback query tombol "Tampilkan Semua" / "Ringkas" daftar wadah (wadah_more:{activityId}:{expand})
+     */
+    public function handleWadahMoreCallback(Nutgram $bot, ?string $activityId = null, ?string $expand = null): void
+    {
+        $user = $this->getAuthenticatedUser($bot);
+        if (!$user) return;
+
+        if ($activityId === null || $expand === null) {
+            $data = $bot->callbackQuery()?->data ?? '';
+            if (preg_match('/^wadah_more:(\d+):([01])$/', $data, $m)) {
+                $activityId = $m[1];
+                $expand = $m[2];
+            }
+        }
+
+        $activity = DailyActivity::query()
+            ->where('id', (int) $activityId)
+            ->where('user_id', $user->id)
+            ->with('sharedWorkReports')
+            ->first();
+
+        if (!$activity) {
+            $bot->answerCallbackQuery(
+                text: 'Kegiatan tidak ditemukan atau bukan milik akun Anda.',
+                show_alert: true
+            );
+            return;
+        }
+
+        $showAll = $expand === '1';
+        $cacheKey = "tg_wadah_more_{$user->id}_{$activity->id}";
+        if ($showAll) {
+            Cache::put($cacheKey, true, now()->addHours(2));
+        } else {
+            Cache::forget($cacheKey);
+        }
+
+        $selectedIds = $activity->sharedWorkReports->pluck('id')->all();
+        $updatedKeyboard = $this->wadahService()->buildWadahQuickKeyboard($user, $activity->id, $selectedIds, $showAll);
+
+        $bot->answerCallbackQuery(
+            text: $showAll ? 'Menampilkan semua wadah KIPAPP' : 'Menampilkan 6 wadah terbaru'
+        );
+
+        $cbMsg = $bot->callbackQuery()?->message;
+        if ($cbMsg && !empty($cbMsg->message_id)) {
+            try {
+                $bot->editMessageReplyMarkup(
+                    chat_id: $bot->chatId(),
+                    message_id: (int) $cbMsg->message_id,
+                    reply_markup: $updatedKeyboard
+                );
+            } catch (Throwable $e) {
+                Log::info('Update keyboard wadah_more skipped: ' . $e->getMessage());
+            }
+        }
+    }
+
+    protected function isWadahKeyboardExpanded(int $userId, int $activityId, mixed $cbMsg): bool
+    {
+        if (Cache::get("tg_wadah_more_{$userId}_{$activityId}", false)) {
+            return true;
+        }
+
+        $rows = $cbMsg?->reply_markup?->inline_keyboard ?? [];
+        foreach ($rows as $row) {
+            foreach ($row as $button) {
+                if (($button->callback_data ?? null) === "wadah_more:{$activityId}:0") {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     /**
