@@ -715,7 +715,13 @@ class DailyActivityTelegramHandler
         }
 
         // Download foto dari Telegram
-        $file = $bot->getFile($photo->file_id);
+        $file = null;
+        try {
+            $file = $bot->getFile($photo->file_id);
+        } catch (Throwable $e) {
+            Log::warning("Nutgram getFile photo error: " . $e->getMessage());
+        }
+
         if (!$file || empty($file->file_path)) {
             $this->editOrSendSafeMessage(
                 bot: $bot,
@@ -733,30 +739,7 @@ class DailyActivityTelegramHandler
         $relativePath = "daily-activities/{$user->id}/{$todayStr}/{$fileName}";
         $fullPath = storage_path('app/public/' . $relativePath);
 
-        // Pastikan folder penyimpanan ada
-        $dir = dirname($fullPath);
-        if (!is_dir($dir)) {
-            @mkdir($dir, 0755, true);
-        }
-
-        // 1. Coba download via Nutgram downloadFile
-        $downloaded = false;
-        try {
-            $downloaded = $bot->downloadFile($file, $fullPath);
-        } catch (Throwable $e) {
-            Log::warning("Nutgram downloadFile error: " . $e->getMessage());
-        }
-
-        // 2. Fallback via URL jika belum terdownload
-        if (!$downloaded || !file_exists($fullPath) || filesize($fullPath) === 0) {
-            $token = config('nutgram.token');
-            $fileUrl = "https://api.telegram.org/file/bot{$token}/" . $file->file_path;
-            $fileContents = @file_get_contents($fileUrl);
-            if ($fileContents) {
-                file_put_contents($fullPath, $fileContents);
-                $downloaded = true;
-            }
-        }
+        $this->downloadTelegramFile($bot, $file, $fullPath);
 
         if (!file_exists($fullPath) || filesize($fullPath) === 0) {
             $this->editOrSendSafeMessage(
@@ -790,129 +773,6 @@ class DailyActivityTelegramHandler
         }
 
         try {
-            // Cari atau buat DailyActivity yang relevan
-            $activity = null;
-            $existingUpdate = null;
-
-            // Jika bagian dari media_group (album), cari kegiatan yang baru dibuat dengan media_group_id yang sama
-            if (!empty($mediaGroupId)) {
-                $existingUpdate = TelegramUpdate::where('chat_id', $bot->chatId())
-                    ->where('media_group_id', $mediaGroupId)
-                    ->where('created_at', '>=', Carbon::now()->subMinutes(10))
-                    ->latest()
-                    ->first();
-
-                if ($existingUpdate && !empty($existingUpdate->payload['activity_id'])) {
-                    $activity = DailyActivity::find($existingUpdate->payload['activity_id']);
-                }
-            }
-
-            // Jika bukan album atau belum ada, cek recent activity user dalam 90 detik terakhir (misal dokumen/foto lain yang baru dikirim)
-            if (!$activity) {
-                $recentActId = Cache::get("tg_recent_activity_{$user->id}");
-                if ($recentActId) {
-                    $candidate = DailyActivity::find($recentActId);
-                    if ($candidate && $candidate->created_at->diffInSeconds(now(), true) <= 90) {
-                        if (empty($caption) || $candidate->raw_content === 'Dokumentasi kegiatan' || str_starts_with($candidate->raw_content, 'Dokumen kegiatan:')) {
-                            $activity = $candidate;
-                        }
-                    }
-                }
-            }
-
-            // Jika activity sudah ada (foto ke-2 dst di album) dan ada caption baru:
-            // Telegram hanya menempelkan caption pada 1 foto di album (bisa foto pertama atau foto berikutnya).
-            // Jika foto berikutnya membawa caption, update activity yang ada agar caption tidak hilang!
-            if ($activity && !empty($caption)) {
-                $isOldDefault = empty($activity->raw_content) || $activity->raw_content === 'Dokumentasi kegiatan';
-                if ($isOldDefault || strlen($caption) > strlen($activity->raw_content)) {
-                    $activity->raw_content = $caption;
-
-                    // Update tanggal kegiatan jika di caption baru ada keterangan backdate
-                    $newActivityDate = $this->resolveActivityDate($caption, $exifData['captured_at'] ?? null);
-                    $activity->activity_date = $newActivityDate;
-
-                    // Poles caption baru dengan AI
-                    try {
-                        $aiService = app(DailyActivityAiService::class);
-                        $formalContent = $aiService->formalize($caption, [
-                            'user_name' => $user->name,
-                            'tanggal' => $activity->activity_date->translatedFormat('d F Y'),
-                        ]);
-                        $activity->ai_formal_content = $formalContent;
-                        $activity->final_content = $formalContent;
-                    } catch (Throwable $e) {
-                        Log::warning('AI Polish album caption error: ' . $e->getMessage());
-                        $activity->ai_formal_content = $caption;
-                        $activity->final_content = $caption;
-                    }
-
-                    // Update Surat Tugas dan Wadah KIPAPP
-                    $activeSt = $this->resolveActiveSuratTugas($user, $activity->activity_date, $caption);
-                    if ($activeSt) {
-                        $activity->surat_tugas_id = $activeSt->id;
-                    }
-                    $sharedReports = $this->resolveSharedWorkReports($user, $caption);
-                    if ($sharedReports->isNotEmpty()) {
-                        $activity->shared_work_report_id = $sharedReports->first()->id;
-                        $activity->sharedWorkReports()->sync($sharedReports->pluck('id'));
-                    }
-
-                    $activity->save();
-                }
-            }
-
-            // Jika belum ada activity dari album, atau single photo:
-            if (!$activity) {
-                $rawContent = !empty($caption) ? $caption : 'Dokumentasi kegiatan';
-                $formalContent = $rawContent;
-
-                // Jika ada caption, poles otomatis dengan AI
-                if (!empty($caption)) {
-                    try {
-                        $aiService = app(DailyActivityAiService::class);
-                        $formalContent = $aiService->formalize($caption, [
-                            'user_name' => $user->name,
-                            'tanggal' => $activityDate->translatedFormat('d F Y'),
-                        ]);
-                    } catch (Throwable $e) {
-                        Log::warning('AI Polish photo caption error: ' . $e->getMessage());
-                    }
-                }
-
-                $activeSt = $this->resolveActiveSuratTugas($user, $activityDate, $caption ?: '');
-                $sharedReports = $this->resolveSharedWorkReports($user, $caption ?: '');
-
-                $activity = DailyActivity::create([
-                    'user_id' => $user->id,
-                    'surat_tugas_id' => $activeSt?->id,
-                    'shared_work_report_id' => $sharedReports->first()?->id,
-                    'activity_date' => $activityDate,
-                    'raw_content' => $rawContent,
-                    'ai_formal_content' => $formalContent,
-                    'final_content' => $formalContent,
-                    'status' => 'submitted',
-                    'source' => 'telegram',
-                ]);
-
-                if ($sharedReports->isNotEmpty()) {
-                    $activity->sharedWorkReports()->sync($sharedReports->pluck('id'));
-                }
-
-                if (!empty($mediaGroupId)) {
-                    $existingUpdate = TelegramUpdate::create([
-                        'update_id' => $bot->updateId() ?? time(),
-                        'chat_id' => $bot->chatId(),
-                        'message_id' => $msg->message_id,
-                        'media_group_id' => $mediaGroupId,
-                        'payload' => ['activity_id' => $activity->id],
-                        'processed_at' => Carbon::now(),
-                    ]);
-                }
-            }
-
-            Cache::put("tg_recent_activity_{$user->id}", $activity->id, 90);
-
             // Tentukan waktu foto: gunakan EXIF jika ada, atau waktu pesan Telegram saat dikirim (konversi ke WIB)
             $capturedAt = $exifData['captured_at'] ?? Carbon::createFromTimestamp($msg->date ?? time(), 'Asia/Jakarta')->setTimezone('Asia/Jakarta');
 
@@ -931,10 +791,9 @@ class DailyActivityTelegramHandler
 
             // Cek preferensi auto-stempel pengguna dan instruksi hashtag caption
             $userAutoStamp = Cache::get("tg_user_stamp_pref_{$user->id}", true);
-            $effectiveCaption = !empty($caption) ? $caption : $activity->raw_content;
-            $noStampRequested = str_contains(strtolower($effectiveCaption), '#nostamp') 
-                || str_contains(strtolower($effectiveCaption), '#nowatermark') 
-                || str_contains(strtolower($effectiveCaption), '#tanpastempel');
+            $noStampRequested = str_contains(strtolower($caption), '#nostamp')
+                || str_contains(strtolower($caption), '#nowatermark')
+                || str_contains(strtolower($caption), '#tanpastempel');
 
             $shouldStamp = $userAutoStamp && !$noStampRequested;
 
@@ -942,14 +801,28 @@ class DailyActivityTelegramHandler
             $userPrefPos = Cache::get("tg_user_stamp_pos_{$user->id}", 'bottom-right');
             $stampPosition = $userPrefPos;
 
-            if (str_contains(strtolower($effectiveCaption), '#kiribawah') || str_contains(strtolower($effectiveCaption), '#bl')) {
+            if (str_contains(strtolower($caption), '#kiribawah') || str_contains(strtolower($caption), '#bl')) {
                 $stampPosition = 'bottom-left';
-            } elseif (str_contains(strtolower($effectiveCaption), '#kiriatas') || str_contains(strtolower($effectiveCaption), '#tl')) {
+            } elseif (str_contains(strtolower($caption), '#kiriatas') || str_contains(strtolower($caption), '#tl')) {
                 $stampPosition = 'top-left';
-            } elseif (str_contains(strtolower($effectiveCaption), '#kananatas') || str_contains(strtolower($effectiveCaption), '#tr')) {
+            } elseif (str_contains(strtolower($caption), '#kananatas') || str_contains(strtolower($caption), '#tr')) {
                 $stampPosition = 'top-right';
-            } elseif (str_contains(strtolower($effectiveCaption), '#kananbawah') || str_contains(strtolower($effectiveCaption), '#br')) {
+            } elseif (str_contains(strtolower($caption), '#kananbawah') || str_contains(strtolower($caption), '#br')) {
                 $stampPosition = 'bottom-right';
+            }
+
+            // Siapkan narasi AI di luar transaksi DB agar lock transaksi singkat
+            $preparedFormal = null;
+            if (!empty($caption)) {
+                try {
+                    $aiService = app(DailyActivityAiService::class);
+                    $preparedFormal = $aiService->formalize($caption, [
+                        'user_name' => $user->name,
+                        'tanggal' => $activityDate->translatedFormat('d F Y'),
+                    ]);
+                } catch (Throwable $e) {
+                    Log::warning('AI Polish photo caption error: ' . $e->getMessage());
+                }
             }
 
             // Terapkan watermark stempel fisik permanen ke file foto (PHP GD) jika diizinkan
@@ -961,7 +834,7 @@ class DailyActivityTelegramHandler
                         'latitude' => $latitude,
                         'longitude' => $longitude,
                         'captured_at' => $capturedAt,
-                        'caption' => $effectiveCaption,
+                        'caption' => !empty($caption) ? $caption : 'Dokumentasi kegiatan',
                         'office_name' => $officeCoords['name'] ?? 'BPS KABUPATEN DEMAK',
                         'position' => $stampPosition,
                     ]);
@@ -974,21 +847,135 @@ class DailyActivityTelegramHandler
                 }
             }
 
-            // Buat attachment: jika sengaja tidak distempel (misal kamera sudah ada watermark bawaan),
-            // set is_stamped = true agar event booted model tidak membakar stempel otomatis di database
-            DailyActivityAttachment::create([
-                'daily_activity_id' => $activity->id,
-                'file_path' => $relativePath,
-                'file_name' => $fileName,
-                'file_size' => $fileSize,
-                'mime_type' => 'image/jpeg',
-                'is_stamped' => $watermarkSuccess || !$shouldStamp,
-                'stamp_position' => $stampPosition,
-                'latitude' => $latitude,
-                'longitude' => $longitude,
-                'captured_at' => $capturedAt,
-                'caption' => $caption ?: null,
-            ]);
+            $activity = null;
+            $existingUpdate = null;
+
+            DB::transaction(function () use (
+                $bot,
+                $user,
+                $msg,
+                $caption,
+                $mediaGroupId,
+                $exifData,
+                $activityDate,
+                $preparedFormal,
+                $relativePath,
+                $fileName,
+                $fileSize,
+                $watermarkSuccess,
+                $shouldStamp,
+                $stampPosition,
+                $latitude,
+                $longitude,
+                $capturedAt,
+                &$activity,
+                &$existingUpdate
+            ) {
+                // Jika bagian dari media_group (album), cari kegiatan yang baru dibuat dengan media_group_id yang sama
+                if (!empty($mediaGroupId)) {
+                    $existingUpdate = TelegramUpdate::where('chat_id', $bot->chatId())
+                        ->where('media_group_id', $mediaGroupId)
+                        ->where('created_at', '>=', Carbon::now()->subMinutes(10))
+                        ->latest()
+                        ->first();
+
+                    if ($existingUpdate && !empty($existingUpdate->payload['activity_id'])) {
+                        $activity = DailyActivity::find($existingUpdate->payload['activity_id']);
+                    }
+                }
+
+                // Jika bukan album atau belum ada, cek recent activity user dalam 90 detik terakhir
+                if (!$activity) {
+                    $recentActId = Cache::get("tg_recent_activity_{$user->id}");
+                    if ($recentActId) {
+                        $candidate = DailyActivity::find($recentActId);
+                        if ($candidate && $candidate->created_at->diffInSeconds(now(), true) <= 90) {
+                            if (empty($caption) || $candidate->raw_content === 'Dokumentasi kegiatan' || str_starts_with($candidate->raw_content, 'Dokumen kegiatan:')) {
+                                $activity = $candidate;
+                            }
+                        }
+                    }
+                }
+
+                // Jika activity sudah ada (foto ke-2 dst di album) dan ada caption baru
+                if ($activity && !empty($caption)) {
+                    $isOldDefault = empty($activity->raw_content) || $activity->raw_content === 'Dokumentasi kegiatan';
+                    if ($isOldDefault || strlen($caption) > strlen($activity->raw_content)) {
+                        $activity->raw_content = $caption;
+                        $activity->activity_date = $this->resolveActivityDate($caption, $exifData['captured_at'] ?? null);
+
+                        $formalContent = $preparedFormal ?: $caption;
+                        $activity->ai_formal_content = $formalContent;
+                        $activity->final_content = $formalContent;
+
+                        $activeSt = $this->resolveActiveSuratTugas($user, $activity->activity_date, $caption);
+                        if ($activeSt) {
+                            $activity->surat_tugas_id = $activeSt->id;
+                        }
+                        $sharedReports = $this->resolveSharedWorkReports($user, $caption);
+                        if ($sharedReports->isNotEmpty()) {
+                            $activity->shared_work_report_id = $sharedReports->first()->id;
+                            $activity->sharedWorkReports()->sync($sharedReports->pluck('id'));
+                        }
+
+                        $activity->save();
+                    }
+                }
+
+                // Jika belum ada activity dari album, atau single photo
+                if (!$activity) {
+                    $rawContent = !empty($caption) ? $caption : 'Dokumentasi kegiatan';
+                    $formalContent = !empty($caption) ? ($preparedFormal ?: $caption) : $rawContent;
+
+                    $activeSt = $this->resolveActiveSuratTugas($user, $activityDate, $caption ?: '');
+                    $sharedReports = $this->resolveSharedWorkReports($user, $caption ?: '');
+
+                    $activity = DailyActivity::create([
+                        'user_id' => $user->id,
+                        'surat_tugas_id' => $activeSt?->id,
+                        'shared_work_report_id' => $sharedReports->first()?->id,
+                        'activity_date' => $activityDate,
+                        'raw_content' => $rawContent,
+                        'ai_formal_content' => $formalContent,
+                        'final_content' => $formalContent,
+                        'status' => 'submitted',
+                        'source' => 'telegram',
+                    ]);
+
+                    if ($sharedReports->isNotEmpty()) {
+                        $activity->sharedWorkReports()->sync($sharedReports->pluck('id'));
+                    }
+
+                    if (!empty($mediaGroupId)) {
+                        $existingUpdate = TelegramUpdate::create([
+                            'update_id' => $bot->updateId() ?? time(),
+                            'chat_id' => $bot->chatId(),
+                            'message_id' => $msg->message_id,
+                            'media_group_id' => $mediaGroupId,
+                            'payload' => ['activity_id' => $activity->id],
+                            'processed_at' => Carbon::now(),
+                        ]);
+                    }
+                }
+
+                // Buat attachment: jika sengaja tidak distempel (misal kamera sudah ada watermark bawaan),
+                // set is_stamped = true agar event booted model tidak membakar stempel otomatis di database
+                DailyActivityAttachment::create([
+                    'daily_activity_id' => $activity->id,
+                    'file_path' => Str::limit($relativePath, 250, ''),
+                    'file_name' => Str::limit($fileName, 240, ''),
+                    'file_size' => $fileSize,
+                    'mime_type' => 'image/jpeg',
+                    'is_stamped' => $watermarkSuccess || !$shouldStamp,
+                    'stamp_position' => $stampPosition,
+                    'latitude' => $latitude,
+                    'longitude' => $longitude,
+                    'captured_at' => $capturedAt,
+                    'caption' => $caption ?: null,
+                ]);
+            });
+
+            Cache::put("tg_recent_activity_{$user->id}", $activity->id, 90);
 
             // Format data badge untuk pesan konfirmasi
             $totalPhotos = $activity->attachments()->count();
@@ -1107,6 +1094,18 @@ class DailyActivityTelegramHandler
                     }
                 }
             }
+        } catch (Throwable $e) {
+            Log::error('Telegram photo processing error: ' . $e->getMessage(), [
+                'user_id' => $user->id,
+                'trace' => $e->getTraceAsString(),
+            ]);
+            $this->editOrSendSafeMessage(
+                bot: $bot,
+                chatId: $bot->chatId(),
+                messageId: $loadingMsgId,
+                text: "⚠️ Maaf, terjadi kendala sementara saat memproses foto Anda. Silakan coba kirim ulang beberapa saat lagi.",
+                parseMode: null
+            );
         } finally {
             if ($albumLock) {
                 try {
@@ -1149,7 +1148,13 @@ class DailyActivityTelegramHandler
         }
 
         // Unduh berkas dokumen dari Telegram
-        $file = $bot->getFile($doc->file_id);
+        $file = null;
+        try {
+            $file = $bot->getFile($doc->file_id);
+        } catch (Throwable $e) {
+            Log::warning("Nutgram getFile document error: " . $e->getMessage());
+        }
+
         if (!$file || empty($file->file_path)) {
             $this->editOrSendSafeMessage(
                 bot: $bot,
@@ -1163,34 +1168,12 @@ class DailyActivityTelegramHandler
 
         $ext = pathinfo($originalFileName, PATHINFO_EXTENSION) ?: (pathinfo($file->file_path, PATHINFO_EXTENSION) ?: 'pdf');
         $todayStr = Carbon::today()->format('Y-m-d');
-        $sanitizedName = preg_replace('/[^a-zA-Z0-9_\.-]/', '_', pathinfo($originalFileName, PATHINFO_FILENAME));
+        $sanitizedName = Str::limit((string) preg_replace('/[^a-zA-Z0-9_\.-]/', '_', pathinfo($originalFileName, PATHINFO_FILENAME)), 120, '');
         $fileName = 'doc_' . time() . '_' . uniqid() . '_' . $sanitizedName . '.' . $ext;
         $relativePath = "daily-activities/{$user->id}/{$todayStr}/{$fileName}";
         $fullPath = storage_path('app/public/' . $relativePath);
 
-        $dir = dirname($fullPath);
-        if (!is_dir($dir)) {
-            @mkdir($dir, 0755, true);
-        }
-
-        // 1. Coba download via Nutgram
-        $downloaded = false;
-        try {
-            $downloaded = $bot->downloadFile($file, $fullPath);
-        } catch (Throwable $e) {
-            Log::warning("Nutgram download document error: " . $e->getMessage());
-        }
-
-        // 2. Fallback via URL jika belum terdownload
-        if (!$downloaded || !file_exists($fullPath) || filesize($fullPath) === 0) {
-            $token = config('nutgram.token');
-            $fileUrl = "https://api.telegram.org/file/bot{$token}/" . $file->file_path;
-            $fileContents = @file_get_contents($fileUrl);
-            if ($fileContents) {
-                file_put_contents($fullPath, $fileContents);
-                $downloaded = true;
-            }
-        }
+        $this->downloadTelegramFile($bot, $file, $fullPath);
 
         if (!file_exists($fullPath) || filesize($fullPath) === 0) {
             $this->editOrSendSafeMessage(
@@ -1218,142 +1201,149 @@ class DailyActivityTelegramHandler
         }
 
         try {
+            $preparedFormal = null;
+            if (!empty($caption)) {
+                try {
+                    $aiService = app(DailyActivityAiService::class);
+                    $preparedFormal = $aiService->formalize($caption, [
+                        'user_name' => $user->name,
+                        'tanggal' => $activityDate->translatedFormat('d F Y'),
+                    ]);
+                } catch (Throwable $e) {
+                    Log::warning('AI Polish doc error: ' . $e->getMessage());
+                }
+            }
+
+            $officeCoords = $this->getOfficeCoordinates();
+            $capturedAt = Carbon::createFromTimestamp($msg->date ?? time(), 'Asia/Jakarta')->setTimezone('Asia/Jakarta');
+
             $activity = null;
             $existingUpdate = null;
             $isMergedWithExisting = false;
 
-            // Jika bagian dari media_group (album dokumen)
-            if (!empty($mediaGroupId)) {
-                $existingUpdate = TelegramUpdate::where('chat_id', $bot->chatId())
-                    ->where('media_group_id', $mediaGroupId)
-                    ->where('created_at', '>=', Carbon::now()->subMinutes(10))
-                    ->latest()
-                    ->first();
+            DB::transaction(function () use (
+                $bot,
+                $user,
+                $msg,
+                $caption,
+                $mediaGroupId,
+                $originalFileName,
+                $mimeType,
+                $relativePath,
+                $fileSize,
+                $activityDate,
+                $preparedFormal,
+                $officeCoords,
+                $capturedAt,
+                &$activity,
+                &$existingUpdate,
+                &$isMergedWithExisting
+            ) {
+                // Jika bagian dari media_group (album dokumen)
+                if (!empty($mediaGroupId)) {
+                    $existingUpdate = TelegramUpdate::where('chat_id', $bot->chatId())
+                        ->where('media_group_id', $mediaGroupId)
+                        ->where('created_at', '>=', Carbon::now()->subMinutes(10))
+                        ->latest()
+                        ->first();
 
-                if ($existingUpdate && !empty($existingUpdate->payload['activity_id'])) {
-                    $activity = DailyActivity::find($existingUpdate->payload['activity_id']);
-                    if ($activity) $isMergedWithExisting = true;
+                    if ($existingUpdate && !empty($existingUpdate->payload['activity_id'])) {
+                        $activity = DailyActivity::find($existingUpdate->payload['activity_id']);
+                        if ($activity) $isMergedWithExisting = true;
+                    }
                 }
-            }
 
-            // Jika bukan media_group atau belum ada, cek recent activity user dalam 90 detik terakhir (misal foto yang baru dikirim beberapa detik lalu)
-            if (!$activity) {
-                $recentActId = Cache::get("tg_recent_activity_{$user->id}");
-                if ($recentActId) {
-                    $candidate = DailyActivity::find($recentActId);
-                    if ($candidate && $candidate->created_at->diffInSeconds(now(), true) <= 90) {
-                        // Jika dokumen tidak ada caption ATAU candidate masih berstatus 'Dokumentasi kegiatan',
-                        // gabungkan ke kegiatan yang sama!
-                        if (empty($caption) || $candidate->raw_content === 'Dokumentasi kegiatan' || str_starts_with($candidate->raw_content, 'Dokumen kegiatan:')) {
-                            $activity = $candidate;
-                            $isMergedWithExisting = true;
+                // Jika bukan media_group atau belum ada, cek recent activity user dalam 90 detik terakhir
+                if (!$activity) {
+                    $recentActId = Cache::get("tg_recent_activity_{$user->id}");
+                    if ($recentActId) {
+                        $candidate = DailyActivity::find($recentActId);
+                        if ($candidate && $candidate->created_at->diffInSeconds(now(), true) <= 90) {
+                            if (empty($caption) || $candidate->raw_content === 'Dokumentasi kegiatan' || str_starts_with($candidate->raw_content, 'Dokumen kegiatan:')) {
+                                $activity = $candidate;
+                                $isMergedWithExisting = true;
+                            }
                         }
                     }
                 }
-            }
 
-            // Jika activity sudah ada (misal digabung dengan foto yang baru dikirim) dan dokumen membawa caption baru:
-            if ($activity && !empty($caption)) {
-                $isOldDefault = empty($activity->raw_content) || $activity->raw_content === 'Dokumentasi kegiatan' || str_starts_with($activity->raw_content, 'Dokumen kegiatan:');
-                if ($isOldDefault || strlen($caption) > strlen($activity->raw_content)) {
-                    $activity->raw_content = $caption;
-                    $activity->activity_date = $this->resolveActivityDate($caption);
+                // Jika activity sudah ada dan dokumen membawa caption baru
+                if ($activity && !empty($caption)) {
+                    $isOldDefault = empty($activity->raw_content) || $activity->raw_content === 'Dokumentasi kegiatan' || str_starts_with($activity->raw_content, 'Dokumen kegiatan:');
+                    if ($isOldDefault || strlen($caption) > strlen($activity->raw_content)) {
+                        $activity->raw_content = $caption;
+                        $activity->activity_date = $this->resolveActivityDate($caption);
 
-                    try {
-                        $aiService = app(DailyActivityAiService::class);
-                        $formalContent = $aiService->formalize($caption, [
-                            'user_name' => $user->name,
-                            'tanggal' => $activity->activity_date->translatedFormat('d F Y'),
-                        ]);
+                        $formalContent = $preparedFormal ?: $caption;
                         $activity->ai_formal_content = $formalContent;
                         $activity->final_content = $formalContent;
-                    } catch (Throwable $e) {
-                        Log::warning('AI Polish doc caption error: ' . $e->getMessage());
-                        $activity->ai_formal_content = $caption;
-                        $activity->final_content = $caption;
-                    }
 
-                    $activeSt = $this->resolveActiveSuratTugas($user, $activity->activity_date, $caption);
-                    if ($activeSt) {
-                        $activity->surat_tugas_id = $activeSt->id;
+                        $activeSt = $this->resolveActiveSuratTugas($user, $activity->activity_date, $caption);
+                        if ($activeSt) {
+                            $activity->surat_tugas_id = $activeSt->id;
+                        }
+                        $sharedReports = $this->resolveSharedWorkReports($user, $caption);
+                        if ($sharedReports->isNotEmpty()) {
+                            $activity->shared_work_report_id = $sharedReports->first()->id;
+                            $activity->sharedWorkReports()->sync($sharedReports->pluck('id'));
+                        }
+
+                        $activity->save();
                     }
-                    $sharedReports = $this->resolveSharedWorkReports($user, $caption);
+                }
+
+                // Jika belum ada activity, buat baru khusus dokumen ini
+                if (!$activity) {
+                    $rawContent = !empty($caption) ? $caption : ('Dokumen kegiatan: ' . pathinfo($originalFileName, PATHINFO_FILENAME));
+                    $formalContent = !empty($caption) ? ($preparedFormal ?: $caption) : $rawContent;
+
+                    $activeSt = $this->resolveActiveSuratTugas($user, $activityDate, $caption ?: '');
+                    $sharedReports = $this->resolveSharedWorkReports($user, $caption ?: '');
+
+                    $activity = DailyActivity::create([
+                        'user_id' => $user->id,
+                        'surat_tugas_id' => $activeSt?->id,
+                        'shared_work_report_id' => $sharedReports->first()?->id,
+                        'activity_date' => $activityDate,
+                        'raw_content' => $rawContent,
+                        'ai_formal_content' => $formalContent,
+                        'final_content' => $formalContent,
+                        'status' => 'submitted',
+                        'source' => 'telegram',
+                    ]);
+
                     if ($sharedReports->isNotEmpty()) {
-                        $activity->shared_work_report_id = $sharedReports->first()->id;
                         $activity->sharedWorkReports()->sync($sharedReports->pluck('id'));
                     }
 
-                    $activity->save();
-                }
-            }
-
-            // Jika belum ada activity, buat baru khusus dokumen ini
-            if (!$activity) {
-                $rawContent = !empty($caption) ? $caption : ('Dokumen kegiatan: ' . pathinfo($originalFileName, PATHINFO_FILENAME));
-                $formalContent = $rawContent;
-
-                if (!empty($caption)) {
-                    try {
-                        $aiService = app(DailyActivityAiService::class);
-                        $formalContent = $aiService->formalize($caption, [
-                            'user_name' => $user->name,
-                            'tanggal' => $activityDate->translatedFormat('d F Y'),
+                    if (!empty($mediaGroupId)) {
+                        TelegramUpdate::create([
+                            'update_id' => $bot->updateId() ?? time(),
+                            'chat_id' => $bot->chatId(),
+                            'message_id' => $msg->message_id,
+                            'media_group_id' => $mediaGroupId,
+                            'payload' => ['activity_id' => $activity->id],
+                            'processed_at' => Carbon::now(),
                         ]);
-                    } catch (Throwable $e) {
-                        Log::warning('AI Polish doc error: ' . $e->getMessage());
                     }
                 }
 
-                $activeSt = $this->resolveActiveSuratTugas($user, $activityDate, $caption ?: '');
-                $sharedReports = $this->resolveSharedWorkReports($user, $caption ?: '');
-
-                $activity = DailyActivity::create([
-                    'user_id' => $user->id,
-                    'surat_tugas_id' => $activeSt?->id,
-                    'shared_work_report_id' => $sharedReports->first()?->id,
-                    'activity_date' => $activityDate,
-                    'raw_content' => $rawContent,
-                    'ai_formal_content' => $formalContent,
-                    'final_content' => $formalContent,
-                    'status' => 'submitted',
-                    'source' => 'telegram',
+                DailyActivityAttachment::create([
+                    'daily_activity_id' => $activity->id,
+                    'file_path' => Str::limit($relativePath, 250, ''),
+                    'file_name' => Str::limit($originalFileName, 240, ''),
+                    'file_size' => $fileSize,
+                    'mime_type' => Str::limit($mimeType, 64, ''),
+                    'is_stamped' => true, // Dokumen PDF/Word siap dilampirkan tanpa stempel kamera
+                    'latitude' => $officeCoords['latitude'],
+                    'longitude' => $officeCoords['longitude'],
+                    'captured_at' => $capturedAt,
+                    'caption' => $caption ?: $originalFileName,
                 ]);
-
-                if ($sharedReports->isNotEmpty()) {
-                    $activity->sharedWorkReports()->sync($sharedReports->pluck('id'));
-                }
-
-                if (!empty($mediaGroupId)) {
-                    TelegramUpdate::create([
-                        'update_id' => $bot->updateId() ?? time(),
-                        'chat_id' => $bot->chatId(),
-                        'message_id' => $msg->message_id,
-                        'media_group_id' => $mediaGroupId,
-                        'payload' => ['activity_id' => $activity->id],
-                        'processed_at' => Carbon::now(),
-                    ]);
-                }
-            }
+            });
 
             // Simpan ke cache agar media selanjutnya dalam 90 detik otomatis bergabung
             Cache::put("tg_recent_activity_{$user->id}", $activity->id, 90);
-
-            // Waktu & koordinat dokumen (default kantor)
-            $officeCoords = $this->getOfficeCoordinates();
-            $capturedAt = Carbon::createFromTimestamp($msg->date ?? time(), 'Asia/Jakarta')->setTimezone('Asia/Jakarta');
-
-            DailyActivityAttachment::create([
-                'daily_activity_id' => $activity->id,
-                'file_path' => $relativePath,
-                'file_name' => $originalFileName,
-                'file_size' => $fileSize,
-                'mime_type' => $mimeType,
-                'is_stamped' => true, // Dokumen PDF/Word siap dilampirkan tanpa stempel kamera
-                'latitude' => $officeCoords['latitude'],
-                'longitude' => $officeCoords['longitude'],
-                'captured_at' => $capturedAt,
-                'caption' => $caption ?: $originalFileName,
-            ]);
 
             // Hitung total lampiran
             $totalAttachments = $activity->attachments()->count();
@@ -1409,6 +1399,18 @@ class DailyActivityTelegramHandler
             );
             $this->rememberBotActivityMessage($bot->chatId(), $sent, $activity->id, $loadingMsgId);
 
+        } catch (Throwable $e) {
+            Log::error('Telegram document processing error: ' . $e->getMessage(), [
+                'user_id' => $user->id,
+                'trace' => $e->getTraceAsString(),
+            ]);
+            $this->editOrSendSafeMessage(
+                bot: $bot,
+                chatId: $bot->chatId(),
+                messageId: $loadingMsgId,
+                text: "⚠️ Maaf, terjadi kendala sementara saat memproses dokumen Anda. Silakan coba kirim ulang beberapa saat lagi.",
+                parseMode: null
+            );
         } finally {
             if ($albumLock) {
                 try {
@@ -1444,22 +1446,7 @@ class DailyActivityTelegramHandler
         $ext = pathinfo($file->file_path, PATHINFO_EXTENSION) ?: 'ogg';
         $tempPath = storage_path('app/temp_voice_' . time() . '_' . uniqid() . '.' . $ext);
 
-        $downloaded = false;
-        try {
-            $downloaded = $bot->downloadFile($file, $tempPath);
-        } catch (Throwable $e) {
-            Log::warning("Voice downloadFile error: " . $e->getMessage());
-        }
-
-        if (!$downloaded || !file_exists($tempPath) || filesize($tempPath) === 0) {
-            $token = config('nutgram.token');
-            $fileUrl = "https://api.telegram.org/file/bot{$token}/" . $file->file_path;
-            $contents = @file_get_contents($fileUrl);
-            if ($contents) {
-                file_put_contents($tempPath, $contents);
-                $downloaded = true;
-            }
-        }
+        $downloaded = $this->downloadTelegramFile($bot, $file, $tempPath);
 
         if (!$downloaded || !file_exists($tempPath)) {
             $bot->sendMessage(text: "⚠️ Gagal mengunduh berkas audio dari Telegram.", chat_id: $bot->chatId());
@@ -1884,6 +1871,35 @@ class DailyActivityTelegramHandler
 
         return str_contains($msg, 'parse entities')
             || str_contains($msg, "can't find end of the entity");
+    }
+
+    protected function downloadTelegramFile(Nutgram $bot, mixed $file, string $fullPath): bool
+    {
+        $dir = dirname($fullPath);
+        if (!is_dir($dir)) {
+            @mkdir($dir, 0755, true);
+        }
+
+        $downloaded = false;
+        try {
+            $downloaded = (bool) $bot->downloadFile($file, $fullPath);
+        } catch (Throwable $e) {
+            Log::warning('Nutgram downloadFile error: ' . $e->getMessage());
+        }
+
+        if (!$downloaded || !file_exists($fullPath) || filesize($fullPath) === 0) {
+            $token = config('nutgram.token');
+            if (is_string($token) && $token !== '' && !empty($file->file_path)) {
+                $fileUrl = "https://api.telegram.org/file/bot{$token}/" . $file->file_path;
+                $fileContents = @file_get_contents($fileUrl);
+                if ($fileContents) {
+                    file_put_contents($fullPath, $fileContents);
+                    $downloaded = true;
+                }
+            }
+        }
+
+        return $downloaded && file_exists($fullPath) && filesize($fullPath) > 0;
     }
 
     protected function stripMarkdownForPlainFallback(string $text): string

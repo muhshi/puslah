@@ -3,10 +3,14 @@
 namespace Tests\Feature;
 
 use App\Models\DailyActivity;
+use App\Models\DailyActivityAttachment;
 use App\Models\User;
 use App\Services\DailyActivityAiService;
+use App\Services\ImageExifExtractorService;
+use App\Services\PhotoWatermarkService;
 use App\Telegram\Handlers\DailyActivityTelegramHandler;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\File;
 use SergiX44\Nutgram\Nutgram;
 use SergiX44\Nutgram\Telegram\Exceptions\TelegramException;
 use SergiX44\Nutgram\Telegram\Types\Message\Message;
@@ -153,5 +157,161 @@ class DailyActivityTelegramResilienceTest extends TestCase
         $this->assertSame(['sendChatAction', 'sendMessage'], $uris);
         $actionData = FakeNutgram::getActualData($history[0]['request']);
         $this->assertSame('typing', $actionData['action'] ?? null);
+    }
+
+    public function test_photo_with_long_caption_over_255_chars_saves_attachment_and_edits_loading_message(): void
+    {
+        $longCaption = str_repeat('perbaikan syntax aplikasi siputri bagian generate jadwal dan pdf ', 7); // > 400 chars
+        $this->assertGreaterThan(255, strlen($longCaption));
+
+        $this->mock(DailyActivityAiService::class, function ($mock) {
+            $mock->shouldReceive('formalize')->andReturn('Melaksanakan perbaikan sintaks modul jadwal.');
+        });
+        $this->mock(ImageExifExtractorService::class, function ($mock) {
+            $mock->shouldReceive('extract')->andReturn([]);
+        });
+        $this->mock(PhotoWatermarkService::class, function ($mock) {
+            $mock->shouldReceive('applyWatermark')->andReturn(true);
+        });
+
+        $handler = new class extends DailyActivityTelegramHandler {
+            protected function downloadTelegramFile(Nutgram $bot, mixed $file, string $fullPath): bool
+            {
+                @mkdir(dirname($fullPath), 0755, true);
+                file_put_contents($fullPath, 'fake-jpeg-bytes');
+                return true;
+            }
+        };
+        $this->app->instance(DailyActivityTelegramHandler::class, $handler);
+
+        /** @var FakeNutgram $bot */
+        $bot = app(Nutgram::class);
+        $bot->willReceivePartial(['message_id' => 6201]);
+        $bot->willReceivePartial(true);
+        $bot->willReceivePartial(['file_id' => 'photo_1', 'file_unique_id' => 'u_p1', 'file_path' => 'photos/test.jpg']);
+
+        $bot->hearMessage([
+            'message_id' => 3001,
+            'chat' => ['id' => 111222333, 'type' => 'private'],
+            'from' => ['id' => 111222333, 'first_name' => 'Budi'],
+            'photo' => [
+                ['file_id' => 'photo_1', 'file_unique_id' => 'u_p1', 'width' => 800, 'height' => 600],
+            ],
+            'caption' => $longCaption,
+        ])->reply();
+
+        $activity = DailyActivity::where('user_id', $this->user->id)->first();
+        $this->assertNotNull($activity);
+        $attachment = DailyActivityAttachment::where('daily_activity_id', $activity->id)->first();
+        $this->assertNotNull($attachment);
+        $this->assertSame(trim($longCaption), $attachment->caption);
+
+        if ($attachment && file_exists(storage_path('app/public/' . $attachment->file_path))) {
+            @unlink(storage_path('app/public/' . $attachment->file_path));
+        }
+
+        $history = $bot->getRequestHistory();
+        $uris = array_map(fn ($item) => (string) $item['request']->getUri(), $history);
+        $this->assertContains('editMessageText', $uris);
+    }
+
+    public function test_document_with_long_caption_and_long_filename_truncates_filename_safely_and_saves(): void
+    {
+        $longCaption = str_repeat('Laporan dokumentasi kegiatan pengolahan data survei ', 7); // > 350 chars
+        $longFileName = str_repeat('dokumen_panjang_', 20) . '.pdf'; // > 320 chars
+
+        $this->mock(DailyActivityAiService::class, function ($mock) {
+            $mock->shouldReceive('formalize')->andReturn('Menyusun dokumen laporan survei.');
+        });
+
+        $handler = new class extends DailyActivityTelegramHandler {
+            protected function downloadTelegramFile(Nutgram $bot, mixed $file, string $fullPath): bool
+            {
+                @mkdir(dirname($fullPath), 0755, true);
+                file_put_contents($fullPath, '%PDF-1.4 fake');
+                return true;
+            }
+        };
+        $this->app->instance(DailyActivityTelegramHandler::class, $handler);
+
+        /** @var FakeNutgram $bot */
+        $bot = app(Nutgram::class);
+        $bot->willReceivePartial(['message_id' => 6202]);
+        $bot->willReceivePartial(true);
+        $bot->willReceivePartial(['file_id' => 'doc_1', 'file_unique_id' => 'u_d1', 'file_path' => 'documents/test.pdf']);
+
+        $bot->hearMessage([
+            'message_id' => 3002,
+            'chat' => ['id' => 111222333, 'type' => 'private'],
+            'from' => ['id' => 111222333, 'first_name' => 'Budi'],
+            'document' => [
+                'file_id' => 'doc_1',
+                'file_unique_id' => 'u_d1',
+                'file_name' => $longFileName,
+                'mime_type' => 'application/pdf',
+            ],
+            'caption' => $longCaption,
+        ])->reply();
+
+        $attachment = DailyActivityAttachment::first();
+        $this->assertNotNull($attachment);
+        $this->assertSame(trim($longCaption), $attachment->caption);
+        $this->assertLessThanOrEqual(240, strlen((string) $attachment->file_name));
+
+        if ($attachment && file_exists(storage_path('app/public/' . $attachment->file_path))) {
+            @unlink(storage_path('app/public/' . $attachment->file_path));
+        }
+    }
+
+    public function test_failed_photo_attachment_rolls_back_daily_activity_and_edits_loading_message(): void
+    {
+        $this->mock(DailyActivityAiService::class, function ($mock) {
+            $mock->shouldReceive('formalize')->andReturn('Melaksanakan kegiatan.');
+        });
+        $this->mock(ImageExifExtractorService::class, function ($mock) {
+            $mock->shouldReceive('extract')->andReturn([]);
+        });
+        $this->mock(PhotoWatermarkService::class, function ($mock) {
+            $mock->shouldReceive('applyWatermark')->andReturn(true);
+        });
+
+        DailyActivityAttachment::creating(function () {
+            throw new \RuntimeException('Simulated DB insert failure');
+        });
+
+        $handler = new class extends DailyActivityTelegramHandler {
+            protected function downloadTelegramFile(Nutgram $bot, mixed $file, string $fullPath): bool
+            {
+                @mkdir(dirname($fullPath), 0755, true);
+                file_put_contents($fullPath, 'fake-jpeg-bytes');
+                return true;
+            }
+        };
+        $this->app->instance(DailyActivityTelegramHandler::class, $handler);
+
+        /** @var FakeNutgram $bot */
+        $bot = app(Nutgram::class);
+        $bot->willReceivePartial(['message_id' => 6203]);
+        $bot->willReceivePartial(true);
+        $bot->willReceivePartial(['file_id' => 'photo_2', 'file_unique_id' => 'u_p2', 'file_path' => 'photos/test2.jpg']);
+
+        $bot->hearMessage([
+            'message_id' => 3003,
+            'chat' => ['id' => 111222333, 'type' => 'private'],
+            'from' => ['id' => 111222333, 'first_name' => 'Budi'],
+            'photo' => [
+                ['file_id' => 'photo_2', 'file_unique_id' => 'u_p2', 'width' => 800, 'height' => 600],
+            ],
+            'caption' => 'Uji rollback saat attachment gagal',
+        ])->reply();
+
+        // Must not leave an orphan DailyActivity row with 0 attachments
+        $this->assertSame(0, DailyActivity::count());
+
+        $history = $bot->getRequestHistory();
+        $lastData = FakeNutgram::getActualData(end($history)['request']);
+        $this->assertSame('editMessageText', (string) end($history)['request']->getUri());
+        $this->assertSame(6203, (int) ($lastData['message_id'] ?? 0));
+        $this->assertStringContainsString('kendala', strtolower((string) ($lastData['text'] ?? '')));
     }
 }

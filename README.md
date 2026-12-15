@@ -54,6 +54,11 @@ composer dev
 
 ## Changelog
 
+### 2026-12-15
+- **Perbaikan Caption Panjang & Transaksi Atomik Lampiran Telegram (`2026_12_15_090000_widen_caption_column_on_daily_activity_attachments_table`, `DailyActivityTelegramHandler`):**
+  - Melebarkan kolom `daily_activity_attachments.caption` dari `VARCHAR(255)` menjadi `TEXT` (migrasi non-destructive) agar caption foto/dokumen Telegram hingga 1.024 karakter tersimpan utuh tanpa error `SQLSTATE[22001]`.
+  - Membungkus penyimpanan `DailyActivity` dan `DailyActivityAttachment` pada `handlePhotoMessage` dan `handleDocumentMessage` dalam `DB::transaction()` agar kegagalan simpan lampiran tidak meninggalkan entri kegiatan tanpa foto, membatasi panjang `file_name`/`file_path`/`mime_type` dengan aman, mengekstrak `downloadTelegramFile()`, serta meng-edit pesan loading menjadi pemberitahuan error jika terjadi kegagalan.
+
 ### 2026-12-13
 - **Tombol Expand Semua Wadah KIPAPP di Bot Telegram (`TelegramWadahService`, `DailyActivityTelegramHandler`, `routes/telegram.php`):**
   - `TelegramWadahService::buildWadahQuickKeyboard()` tetap menampilkan 6 wadah terbaru pada awalnya, lalu menampilkan tombol `📋 Tampilkan Semua (+N)` (`wadah_more:{activityId}:1`) bila jumlah wadah aktif user lebih dari 6, serta tombol `🔼 Ringkas (6 Wadah)` (`wadah_more:{activityId}:0`) saat mode tampil semua aktif.
