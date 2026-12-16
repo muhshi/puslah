@@ -14,7 +14,7 @@ Artisan::command('app:clean-old-exports', function () {
     if (! $disk->exists('exports')) {
         $this->info('Exports directory does not exist; nothing to clean.');
 
-        return;
+        return 0;
     }
 
     $cutoff = now()->subDays(7)->timestamp;
@@ -33,6 +33,8 @@ Artisan::command('app:clean-old-exports', function () {
     }
 
     $this->info("Cleaned {$deleted} old export file(s).");
+
+    return 0;
 })->purpose('Remove bulk export files older than 7 days from public storage without modifying database records');
 
 \Illuminate\Support\Facades\Schedule::command('backup:clean')->weekly()->at('01:00');
