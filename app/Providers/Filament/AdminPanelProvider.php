@@ -93,6 +93,7 @@ class AdminPanelProvider extends PanelProvider
             ])
             ->renderHook('panels::head.end', fn (): string => '<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />')
             ->renderHook('panels::body.end', fn() => view('filament.fallback-scripts'))
+            ->renderHook('panels::body.end', fn () => view('filament.bulk-export-tray-hook'))
             ->plugins([
                 FilamentShieldPlugin::make()
                     ->gridColumns([

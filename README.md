@@ -54,6 +54,14 @@ composer dev
 
 ## Changelog
 
+### 2026-12-16
+- **Peningkatan Kecepatan, Pelacakan Progres Real-Time, & UI Unduh Ekspor Massal Surat Tugas (`SuratTugasBulkExportService`, `BulkExportTask`, `BulkExportProgressTray`, `BulkExportReadyBannerWidget`):**
+  - **Ketahanan Worker & Konfigurasi Queue (`Dockerfile`, `docker-compose.yml`, `config/queue.php`):** Menambahkan paket `qpdf` pada image container, memperbarui `docker-compose.yml` agar `puslah-worker` menunggu kesiapan `puslah-redis` (*healthy*), serta menaikkan `retry_after` koneksi queue `database` menjadi `660` detik (default `DB_QUEUE_RETRY_AFTER`) agar job ekspor besar tidak ter-retry prematur.
+  - **Model Pelacakan & Unduhan Terotorisasi (`BulkExportTask`, `BulkExportController`, `routes/web.php`):** Menambahkan migrasi non-destructive `2026_12_16_100000_create_bulk_export_tasks_table`, model `BulkExportTask`, dan rute unduh terotorisasi `bulk-exports.download` (`/bulk-exports/{bulkExport:uuid}/download`) yang memverifikasi pemilik tugas atau `super_admin`.
+  - **Pipeline Ekspor Paralel & Gabung PDF Cepat (`SuratTugasBulkExportService`, `RenderSuratTugasPdfBatch`, `GenerateBulkSuratTugasZip`, `SuratTugasResource`):** Memecah pemrosesan PDF massal menjadi batch paralel via command `app:render-surat-tugas-pdf-batch`, menggabungkan & mengenkripsi PDF secara cepat dengan `qpdf` (AES-256 + `--warning-exit-0`, fallback Ghostscript), memperbarui progres persentase secara ter-throttle, serta mengintegrasikan tracking tugas pada aksi ekspor PDF & Word ZIP di `SuratTugasResource`.
+  - **Modal Progres Global, Floating Pill, & Banner Siap Unduh (`BulkExportProgressTray`, `BulkExportReadyBannerWidget`, `AdminPanelProvider`, `ListSuratTugas`):** Menambahkan `BulkExportProgressTray` pada hook `panels::body.end` dengan modal progres yang dapat diminimalkan ke *floating pill*, pemicu unduh otomatis saat selesai, serta fallback sinkron untuk tugas antrean macet (`<= 30` data), didampingi banner `BulkExportReadyBannerWidget` di halaman `ListSuratTugas`.
+  - **Kebersihan Berkas Ekspor & Build Aset (`routes/console.php`, `public/build/`):** Menambahkan command terjadwal harian `app:clean-old-exports` untuk menghapus berkas berumur lebih dari 7 hari langsung di `storage/app/public/exports` tanpa menghapus baris database, serta membuild ulang aset Vite/Tailwind di `public/build/`.
+
 ### 2026-12-15
 - **Perbaikan Caption Panjang & Transaksi Atomik Lampiran Telegram (`2026_12_15_090000_widen_caption_column_on_daily_activity_attachments_table`, `DailyActivityTelegramHandler`):**
   - Melebarkan kolom `daily_activity_attachments.caption` dari `VARCHAR(255)` menjadi `TEXT` (migrasi non-destructive) agar caption foto/dokumen Telegram hingga 1.024 karakter tersimpan utuh tanpa error `SQLSTATE[22001]`.

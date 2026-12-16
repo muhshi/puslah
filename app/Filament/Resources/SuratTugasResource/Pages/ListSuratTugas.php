@@ -16,6 +16,7 @@ use Illuminate\Support\HtmlString;
 use App\Imports\SuratTugasImport;
 use Maatwebsite\Excel\Facades\Excel;
 use Filament\Notifications\Notification;
+use App\Filament\Resources\SuratTugasResource\Widgets\BulkExportReadyBannerWidget;
 use App\Filament\Resources\SuratTugasResource\Widgets\SkippedNumbersInfoWidget;
 use App\Filament\Resources\SuratTugasResource;
 use App\Filament\Resources\SuratTugasResource\Support\SuratTugasFormFactory;
@@ -136,6 +137,7 @@ class ListSuratTugas extends ListRecords
     protected function getHeaderWidgets(): array
     {
         return [
+            BulkExportReadyBannerWidget::class,
             SkippedNumbersInfoWidget::class,
         ];
     }

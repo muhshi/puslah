@@ -10,6 +10,7 @@ use App\Filament\Resources\SuratTugasResource\Pages\ListSuratTugasActivities;
 use App\Filament\Resources\SuratTugasResource\Pages\ManageBlockedNumbers;
 use App\Filament\Resources\SuratTugasResource\Support\SuratTugasFormFactory;
 use App\Jobs\GenerateBulkSuratTugasZip;
+use App\Models\BulkExportTask;
 use App\Models\LaporanPerjalananDinas;
 use App\Models\SuratTugas;
 use App\Models\Survey;
@@ -45,6 +46,7 @@ use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Str;
+use Livewire\Component as LivewireComponent;
 use pxlrbt\FilamentExcel\Actions\ExportAction;
 use pxlrbt\FilamentExcel\Actions\ExportBulkAction;
 use pxlrbt\FilamentExcel\Columns\Column;
@@ -759,7 +761,7 @@ class SuratTugasResource extends Resource
                         ->label('Download Semua (ZIP)')
                         ->icon('heroicon-o-arrow-down-tray')
                         ->color('success')
-                        ->action(function (Collection $records) {
+                        ->action(function (Collection $records, LivewireComponent $livewire) {
                             $settings = app(SystemSettings::class);
                             $templatePath = $settings->surat_tugas_template_path;
 
@@ -772,14 +774,7 @@ class SuratTugasResource extends Resource
                                 return;
                             }
 
-                            // Dispatch Job
-                            GenerateBulkSuratTugasZip::dispatch($records->pluck('id')->toArray(), 'word', auth()->id());
-
-                            Notification::make()
-                                ->title('Proses Download Dimulai')
-                                ->body('File sedang dikompresi di latar belakang. Anda akan menerima notifikasi di Ikon Lonceng jika file ZIP sudah siap didownload.')
-                                ->success()
-                                ->send();
+                            static::dispatchBulkExport($records, BulkExportTask::TYPE_WORD, $livewire);
                         }),
                     BulkAction::make('downloadPdfBulk')
                         ->label('Download PDF (Gabungan)')
@@ -802,14 +797,8 @@ class SuratTugasResource extends Resource
                             return "Download {$records->count()} surat tugas sebagai satu file PDF gabungan?";
                         })
                         ->requiresConfirmation()
-                        ->action(function (Collection $records) {
-                            GenerateBulkSuratTugasZip::dispatch($records->pluck('id')->toArray(), 'pdf', auth()->id());
-
-                            Notification::make()
-                                ->title('Proses Download Dimulai')
-                                ->body('File PDF sedang di-generate dan digabungkan di latar belakang. Anda akan menerima notifikasi di Ikon Lonceng jika file PDF sudah siap didownload.')
-                                ->success()
-                                ->send();
+                        ->action(function (Collection $records, LivewireComponent $livewire) {
+                            static::dispatchBulkExport($records, BulkExportTask::TYPE_PDF, $livewire);
                         }),
                     DeleteBulkAction::make(),
                 ]),
@@ -885,5 +874,34 @@ class SuratTugasResource extends Resource
     public static function terbilang($angka): string
     {
         return SppdService::terbilang($angka);
+    }
+
+    private static function dispatchBulkExport(Collection $records, string $type, LivewireComponent $livewire): void
+    {
+        if ($records->isEmpty()) {
+            return;
+        }
+
+        $userId = auth()->id();
+        if (! $userId) {
+            return;
+        }
+
+        $ids = $records->pluck('id')->values()->all();
+
+        $task = BulkExportTask::create([
+            'user_id' => (int) $userId,
+            'type' => $type,
+            'status' => BulkExportTask::STATUS_QUEUED,
+            'total_records' => count($ids),
+            'processed_records' => 0,
+            'progress_percent' => 0,
+            'current_stage' => 'Menunggu worker antrean...',
+            'record_ids' => $ids,
+        ]);
+
+        GenerateBulkSuratTugasZip::dispatch($ids, $type, (int) $userId, $task->id);
+
+        $livewire->dispatch('bulk-export-started', taskId: $task->id);
     }
 }
