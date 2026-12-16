@@ -26,7 +26,7 @@ class GenerateBulkSuratTugasZip implements ShouldQueue
 
     protected int $userId;
 
-    protected ?int $exportTaskId;
+    protected ?int $exportTaskId = null;
 
     /**
      * Create a new job instance.
@@ -46,7 +46,8 @@ class GenerateBulkSuratTugasZip implements ShouldQueue
      */
     public function handle(SuratTugasBulkExportService $exportService): void
     {
-        $task = $this->exportTaskId ? BulkExportTask::find($this->exportTaskId) : null;
+        $exportTaskId = $this->exportTaskId ?? null;
+        $task = $exportTaskId ? BulkExportTask::find($exportTaskId) : null;
 
         if ($task) {
             if ($task->status === BulkExportTask::STATUS_COMPLETED) {
@@ -104,18 +105,20 @@ class GenerateBulkSuratTugasZip implements ShouldQueue
      */
     public function failed(Throwable $exception): void
     {
+        $exportTaskId = $this->exportTaskId ?? null;
+
         Log::error('GenerateBulkSuratTugasZip job failed: ' . $exception->getMessage(), [
-            'export_task_id' => $this->exportTaskId,
-            'type' => $this->type,
-            'user_id' => $this->userId,
+            'export_task_id' => $exportTaskId,
+            'type' => $this->type ?? null,
+            'user_id' => $this->userId ?? null,
             'exception' => $exception,
         ]);
 
-        if (! $this->exportTaskId) {
+        if (! $exportTaskId) {
             return;
         }
 
-        $task = BulkExportTask::find($this->exportTaskId);
+        $task = BulkExportTask::find($exportTaskId);
         if ($task && $task->status !== BulkExportTask::STATUS_COMPLETED) {
             $task->update([
                 'status' => BulkExportTask::STATUS_FAILED,

@@ -546,3 +546,25 @@ it('falls back to Ghostscript when qpdf fails during mergePdfFiles', function ()
         @unlink($output);
     }
 });
+
+it('handles legacy serialized GenerateBulkSuratTugasZip payloads missing exportTaskId property', function () {
+    $serialized = serialize(new GenerateBulkSuratTugasZip([10, 20], 'pdf', 1));
+    $legacyPayload = str_replace(
+        ['O:34:"App\\Jobs\\GenerateBulkSuratTugasZip":4:{', 's:15:"' . "\0*\0" . 'exportTaskId";N;'],
+        ['O:34:"App\\Jobs\\GenerateBulkSuratTugasZip":3:{', ''],
+        $serialized
+    );
+    expect($legacyPayload)->not->toContain('exportTaskId');
+
+    /** @var GenerateBulkSuratTugasZip $job */
+    $job = unserialize($legacyPayload);
+
+    $service = Mockery::mock(SuratTugasBulkExportService::class);
+    $service->shouldReceive('execute')
+        ->once()
+        ->with([10, 20], 'pdf', 1, null)
+        ->andReturn(new BulkExportTask(['status' => BulkExportTask::STATUS_COMPLETED]));
+
+    $job->handle($service);
+    $job->failed(new RuntimeException('Legacy failure test'));
+});
