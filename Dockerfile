@@ -16,6 +16,7 @@ RUN apt-get update && apt-get install -y \
     webp \
     zip \
     ghostscript \
+    qpdf \
     && docker-php-ext-configure gd --with-freetype --with-jpeg --with-webp \
     && docker-php-ext-install -j$(nproc) intl gd zip pdo_mysql \
     && pecl install redis \

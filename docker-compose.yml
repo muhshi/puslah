@@ -5,6 +5,12 @@ services:
     restart: unless-stopped
     command: redis-server --appendonly yes --maxmemory 96mb --maxmemory-policy allkeys-lru
     mem_limit: 128m
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 5s
     volumes:
       - redis-data:/data
     networks:
@@ -16,7 +22,8 @@ services:
     mem_limit: 1024m
     mem_reservation: 384m
     depends_on:
-      - puslah-redis
+      puslah-redis:
+        condition: service_healthy
     environment:
       - PUID=1000
       - PGID=1000
@@ -45,11 +52,13 @@ services:
   puslah-worker:
     container_name: puslah-worker
     restart: unless-stopped
-    mem_limit: 512m
+    mem_limit: 1024m
+    mem_reservation: 256m
     healthcheck:
       disable: true
     depends_on:
-      - puslah-redis
+      puslah-redis:
+        condition: service_healthy
     environment:
       - REDIS_HOST=puslah-redis
       - REDIS_PORT=6379
@@ -59,7 +68,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    command: php artisan queue:work --sleep=3 --tries=3 --timeout=600 --max-jobs=500
+    command: php artisan queue:work --sleep=1 --tries=3 --timeout=600 --max-jobs=500
     volumes:
       - .:/app
     networks:
@@ -73,7 +82,8 @@ services:
     healthcheck:
       disable: true
     depends_on:
-      - puslah-redis
+      puslah-redis:
+        condition: service_healthy
     environment:
       - REDIS_HOST=puslah-redis
       - REDIS_PORT=6379
@@ -97,7 +107,8 @@ services:
     healthcheck:
       disable: true
     depends_on:
-      - puslah-redis
+      puslah-redis:
+        condition: service_healthy
     environment:
       - REDIS_HOST=puslah-redis
       - REDIS_PORT=6379
