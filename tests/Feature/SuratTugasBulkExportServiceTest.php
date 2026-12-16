@@ -242,6 +242,8 @@ it('delegates GenerateBulkSuratTugasZip handle to SuratTugasBulkExportService', 
             expect($type)->toBe(BulkExportTask::TYPE_PDF);
             expect($userId)->toBe($owner->id);
             expect($passedTask?->id)->toBe($task->id);
+            expect($passedTask?->status)->toBe(BulkExportTask::STATUS_PROCESSING);
+            expect($passedTask?->started_at)->not->toBeNull();
 
             return true;
         })
@@ -255,6 +257,83 @@ it('delegates GenerateBulkSuratTugasZip handle to SuratTugasBulkExportService', 
     $job->handle($mockService);
 
     expect($task->fresh()->status)->toBe(BulkExportTask::STATUS_COMPLETED);
+});
+
+it('skips GenerateBulkSuratTugasZip handle when task is already completed or actively processing', function () {
+    $owner = User::factory()->create();
+
+    $completedTask = BulkExportTask::create([
+        'user_id' => $owner->id,
+        'type' => BulkExportTask::TYPE_PDF,
+        'status' => BulkExportTask::STATUS_COMPLETED,
+        'total_records' => 2,
+        'processed_records' => 2,
+        'progress_percent' => 100,
+        'current_stage' => 'Selesai!',
+        'file_path' => 'exports/done.pdf',
+        'file_name' => 'done.pdf',
+        'record_ids' => [11, 12],
+        'completed_at' => now(),
+    ]);
+
+    $processingTask = BulkExportTask::create([
+        'user_id' => $owner->id,
+        'type' => BulkExportTask::TYPE_PDF,
+        'status' => BulkExportTask::STATUS_PROCESSING,
+        'total_records' => 2,
+        'processed_records' => 1,
+        'progress_percent' => 50,
+        'current_stage' => 'Merender PDF (1/2)...',
+        'record_ids' => [13, 14],
+        'started_at' => now()->subSeconds(10),
+    ]);
+
+    $mockService = Mockery::mock(SuratTugasBulkExportService::class);
+    $mockService->shouldNotReceive('execute');
+
+    (new GenerateBulkSuratTugasZip([11, 12], BulkExportTask::TYPE_PDF, $owner->id, $completedTask->id))
+        ->handle($mockService);
+
+    (new GenerateBulkSuratTugasZip([13, 14], BulkExportTask::TYPE_PDF, $owner->id, $processingTask->id))
+        ->handle($mockService);
+
+    expect($completedTask->fresh()->status)->toBe(BulkExportTask::STATUS_COMPLETED)
+        ->and($completedTask->fresh()->progress_percent)->toBe(100)
+        ->and($completedTask->fresh()->file_path)->toBe('exports/done.pdf');
+
+    expect($processingTask->fresh()->status)->toBe(BulkExportTask::STATUS_PROCESSING)
+        ->and($processingTask->fresh()->progress_percent)->toBe(50)
+        ->and($processingTask->fresh()->current_stage)->toBe('Merender PDF (1/2)...');
+});
+
+it('allows GenerateBulkSuratTugasZip handle to recover stale processing task older than 60 seconds', function () {
+    $owner = User::factory()->create();
+
+    $staleTask = BulkExportTask::create([
+        'user_id' => $owner->id,
+        'type' => BulkExportTask::TYPE_PDF,
+        'status' => BulkExportTask::STATUS_PROCESSING,
+        'total_records' => 1,
+        'processed_records' => 0,
+        'progress_percent' => 5,
+        'record_ids' => [15],
+        'started_at' => now()->subSeconds(90),
+    ]);
+
+    $mockService = Mockery::mock(SuratTugasBulkExportService::class);
+    $mockService->shouldReceive('execute')
+        ->once()
+        ->withArgs(fn (array $ids, string $type, int $uid, ?BulkExportTask $passedTask) => $passedTask?->id === $staleTask->id)
+        ->andReturnUsing(function () use ($staleTask) {
+            $staleTask->update(['status' => BulkExportTask::STATUS_COMPLETED, 'progress_percent' => 100]);
+
+            return $staleTask->fresh();
+        });
+
+    (new GenerateBulkSuratTugasZip([15], BulkExportTask::TYPE_PDF, $owner->id, $staleTask->id))
+        ->handle($mockService);
+
+    expect($staleTask->fresh()->status)->toBe(BulkExportTask::STATUS_COMPLETED);
 });
 
 it('marks word bulk export task failed when template is missing', function () {

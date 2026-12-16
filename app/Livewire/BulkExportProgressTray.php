@@ -107,12 +107,26 @@ class BulkExportProgressTray extends Component
         if (
             ! $task
             || (int) $task->user_id !== (int) $userId
-            || $task->status !== BulkExportTask::STATUS_QUEUED
             || (int) $task->total_records > 30
             || empty($task->record_ids)
         ) {
             return;
         }
+
+        $claimed = BulkExportTask::whereKey($task->id)
+            ->where('user_id', $userId)
+            ->where('status', BulkExportTask::STATUS_QUEUED)
+            ->update([
+                'status' => BulkExportTask::STATUS_PROCESSING,
+                'started_at' => now(),
+                'current_stage' => 'Memproses langsung...',
+            ]);
+
+        if ($claimed !== 1) {
+            return;
+        }
+
+        $task->refresh();
 
         $updatedTask = app(SuratTugasBulkExportService::class)->execute(
             $task->record_ids,

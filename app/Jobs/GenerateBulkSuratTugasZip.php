@@ -48,6 +48,31 @@ class GenerateBulkSuratTugasZip implements ShouldQueue
     {
         $task = $this->exportTaskId ? BulkExportTask::find($this->exportTaskId) : null;
 
+        if ($task) {
+            if ($task->status === BulkExportTask::STATUS_COMPLETED) {
+                return;
+            }
+
+            if ($task->status === BulkExportTask::STATUS_QUEUED) {
+                $claimed = BulkExportTask::whereKey($task->id)
+                    ->where('status', BulkExportTask::STATUS_QUEUED)
+                    ->update([
+                        'status' => BulkExportTask::STATUS_PROCESSING,
+                        'started_at' => now(),
+                    ]);
+
+                if ($claimed !== 1) {
+                    return;
+                }
+            } elseif ($task->status === BulkExportTask::STATUS_PROCESSING) {
+                if ($task->started_at && $task->started_at->gt(now()->subSeconds(60))) {
+                    return;
+                }
+            }
+
+            $task->refresh();
+        }
+
         if (empty($this->recordIds) && ! $task) {
             return;
         }

@@ -167,6 +167,10 @@ it('allows synchronous fallback execution when queued task is stalled', function
     $mockService->shouldReceive('execute')
         ->once()
         ->andReturnUsing(function ($ids, $type, $uid, $t) {
+            expect($t->status)->toBe(BulkExportTask::STATUS_PROCESSING);
+            expect($t->started_at)->not->toBeNull();
+            expect($t->current_stage)->toBe('Memproses langsung...');
+
             $t->update([
                 'status' => BulkExportTask::STATUS_COMPLETED,
                 'processed_records' => 1,
@@ -213,6 +217,55 @@ it('refuses runFallbackNow when task has more than 30 records or is no longer qu
         ->assertNotDispatched('bulk-export-ready');
 
     expect($largeTask->fresh()->status)->toBe(BulkExportTask::STATUS_QUEUED);
+
+    // Dismiss large task and verify <= 30-record tasks in PROCESSING or COMPLETED are also refused
+    $largeTask->update(['is_dismissed' => true]);
+
+    $processingTask = BulkExportTask::create([
+        'uuid' => (string) Str::uuid(),
+        'user_id' => $user->id,
+        'type' => BulkExportTask::TYPE_PDF,
+        'status' => BulkExportTask::STATUS_PROCESSING,
+        'total_records' => 2,
+        'processed_records' => 1,
+        'progress_percent' => 50,
+        'current_stage' => 'Merender PDF (1/2)...',
+        'record_ids' => [1, 2],
+        'started_at' => now()->subSeconds(5),
+    ]);
+
+    Livewire::test(BulkExportProgressTray::class)
+        ->assertDontSee('Proses Langsung Sekarang')
+        ->call('runFallbackNow')
+        ->assertNotDispatched('bulk-export-ready');
+
+    expect($processingTask->fresh()->status)->toBe(BulkExportTask::STATUS_PROCESSING)
+        ->and($processingTask->fresh()->progress_percent)->toBe(50);
+
+    $processingTask->update(['is_dismissed' => true]);
+
+    $completedTask = BulkExportTask::create([
+        'uuid' => (string) Str::uuid(),
+        'user_id' => $user->id,
+        'type' => BulkExportTask::TYPE_PDF,
+        'status' => BulkExportTask::STATUS_COMPLETED,
+        'total_records' => 2,
+        'processed_records' => 2,
+        'progress_percent' => 100,
+        'file_path' => 'exports/already-done.pdf',
+        'file_name' => 'already-done.pdf',
+        'record_ids' => [1, 2],
+        'completed_at' => now(),
+        'auto_downloaded_at' => now(),
+    ]);
+
+    Livewire::test(BulkExportProgressTray::class)
+        ->assertDontSee('Proses Langsung Sekarang')
+        ->call('runFallbackNow')
+        ->assertNotDispatched('bulk-export-ready');
+
+    expect($completedTask->fresh()->status)->toBe(BulkExportTask::STATUS_COMPLETED)
+        ->and($completedTask->fresh()->file_path)->toBe('exports/already-done.pdf');
 });
 
 it('dismisses task cleanly so tray hides', function () {

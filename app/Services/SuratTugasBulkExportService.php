@@ -200,6 +200,7 @@ class SuratTugasBulkExportService
             $args = $this->buildQpdfMergeArgs($validInputs, $outputPath, $ownerPassword);
             $process = $this->createProcess($args, 180);
             $process->run();
+            clearstatcache(true, $outputPath);
 
             if ($process->isSuccessful() && file_exists($outputPath) && filesize($outputPath) > 0) {
                 $merged = true;
@@ -221,6 +222,7 @@ class SuratTugasBulkExportService
             $args = $this->buildGhostscriptMergeArgs($validInputs, $outputPath, $ownerPassword);
             $process = $this->createProcess($args, 180);
             $process->run();
+            clearstatcache(true, $outputPath);
 
             if (! $process->isSuccessful()) {
                 $error = trim($process->getErrorOutput() ?: $process->getOutput());
