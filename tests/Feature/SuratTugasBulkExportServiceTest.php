@@ -259,7 +259,7 @@ it('delegates GenerateBulkSuratTugasZip handle to SuratTugasBulkExportService', 
     expect($task->fresh()->status)->toBe(BulkExportTask::STATUS_COMPLETED);
 });
 
-it('skips GenerateBulkSuratTugasZip handle when task is already completed or actively processing', function () {
+it('skips GenerateBulkSuratTugasZip handle when task is completed, merging, or actively processing', function () {
     $owner = User::factory()->create();
 
     $completedTask = BulkExportTask::create([
@@ -285,7 +285,20 @@ it('skips GenerateBulkSuratTugasZip handle when task is already completed or act
         'progress_percent' => 50,
         'current_stage' => 'Merender PDF (1/2)...',
         'record_ids' => [13, 14],
-        'started_at' => now()->subSeconds(10),
+        'started_at' => now()->subSeconds(90),
+    ]);
+    BulkExportTask::whereKey($processingTask->id)->update(['updated_at' => now()->subSeconds(90)]);
+
+    $mergingTask = BulkExportTask::create([
+        'user_id' => $owner->id,
+        'type' => BulkExportTask::TYPE_PDF,
+        'status' => BulkExportTask::STATUS_MERGING,
+        'total_records' => 2,
+        'processed_records' => 2,
+        'progress_percent' => 90,
+        'current_stage' => 'Menggabungkan halaman PDF...',
+        'record_ids' => [16, 17],
+        'started_at' => now()->subSeconds(40),
     ]);
 
     $mockService = Mockery::mock(SuratTugasBulkExportService::class);
@@ -297,6 +310,9 @@ it('skips GenerateBulkSuratTugasZip handle when task is already completed or act
     (new GenerateBulkSuratTugasZip([13, 14], BulkExportTask::TYPE_PDF, $owner->id, $processingTask->id))
         ->handle($mockService);
 
+    (new GenerateBulkSuratTugasZip([16, 17], BulkExportTask::TYPE_PDF, $owner->id, $mergingTask->id))
+        ->handle($mockService);
+
     expect($completedTask->fresh()->status)->toBe(BulkExportTask::STATUS_COMPLETED)
         ->and($completedTask->fresh()->progress_percent)->toBe(100)
         ->and($completedTask->fresh()->file_path)->toBe('exports/done.pdf');
@@ -304,9 +320,13 @@ it('skips GenerateBulkSuratTugasZip handle when task is already completed or act
     expect($processingTask->fresh()->status)->toBe(BulkExportTask::STATUS_PROCESSING)
         ->and($processingTask->fresh()->progress_percent)->toBe(50)
         ->and($processingTask->fresh()->current_stage)->toBe('Merender PDF (1/2)...');
+
+    expect($mergingTask->fresh()->status)->toBe(BulkExportTask::STATUS_MERGING)
+        ->and($mergingTask->fresh()->progress_percent)->toBe(90)
+        ->and($mergingTask->fresh()->current_stage)->toBe('Menggabungkan halaman PDF...');
 });
 
-it('allows GenerateBulkSuratTugasZip handle to recover stale processing task older than 60 seconds', function () {
+it('allows GenerateBulkSuratTugasZip handle to recover stale processing task older than 180 seconds', function () {
     $owner = User::factory()->create();
 
     $staleTask = BulkExportTask::create([
@@ -317,13 +337,20 @@ it('allows GenerateBulkSuratTugasZip handle to recover stale processing task old
         'processed_records' => 0,
         'progress_percent' => 5,
         'record_ids' => [15],
-        'started_at' => now()->subSeconds(90),
+        'started_at' => now()->subSeconds(200),
     ]);
+    BulkExportTask::whereKey($staleTask->id)->update(['updated_at' => now()->subSeconds(200)]);
 
     $mockService = Mockery::mock(SuratTugasBulkExportService::class);
     $mockService->shouldReceive('execute')
         ->once()
-        ->withArgs(fn (array $ids, string $type, int $uid, ?BulkExportTask $passedTask) => $passedTask?->id === $staleTask->id)
+        ->withArgs(function (array $ids, string $type, int $uid, ?BulkExportTask $passedTask) use ($staleTask) {
+            expect($passedTask?->id)->toBe($staleTask->id);
+            expect($passedTask?->status)->toBe(BulkExportTask::STATUS_PROCESSING);
+            expect($passedTask?->started_at?->gt(now()->subSeconds(10)))->toBeTrue();
+
+            return true;
+        })
         ->andReturnUsing(function () use ($staleTask) {
             $staleTask->update(['status' => BulkExportTask::STATUS_COMPLETED, 'progress_percent' => 100]);
 
