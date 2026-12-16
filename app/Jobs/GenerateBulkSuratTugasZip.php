@@ -2,25 +2,15 @@
 
 namespace App\Jobs;
 
-use ZipArchive;
-use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\DB;
-use Filament\Actions\Action;
-use Throwable;
-use App\Filament\Resources\SuratTugasResource;
-use App\Services\SuratTugasPdfService;
-use Barryvdh\DomPDF\Facade\Pdf;
-use App\Models\SuratTugas;
-use App\Models\User;
-use App\Settings\SystemSettings;
-use Filament\Notifications\Notification;
+use App\Models\BulkExportTask;
+use App\Services\SuratTugasBulkExportService;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
-use Illuminate\Support\Facades\Storage;
-use PhpOffice\PhpWord\TemplateProcessor;
+use Illuminate\Support\Facades\Log;
+use Throwable;
 
 class GenerateBulkSuratTugasZip implements ShouldQueue
 {
@@ -28,228 +18,70 @@ class GenerateBulkSuratTugasZip implements ShouldQueue
 
     public $timeout = 600; // Allow up to 10 minutes for huge files
 
-    protected $recordIds;
-    protected $type;
-    protected $userId;
+    public $failOnTimeout = true;
+
+    protected array $recordIds;
+
+    protected string $type;
+
+    protected int $userId;
+
+    protected ?int $exportTaskId;
 
     /**
      * Create a new job instance.
+     *
+     * @param  array<int, int|string>  $recordIds
      */
-    public function __construct(array $recordIds, string $type, int $userId)
+    public function __construct(array $recordIds, string $type, int $userId, ?int $exportTaskId = null)
     {
         $this->recordIds = $recordIds;
         $this->type = $type;
         $this->userId = $userId;
+        $this->exportTaskId = $exportTaskId;
     }
 
     /**
      * Execute the job.
      */
-    public function handle(): void
+    public function handle(SuratTugasBulkExportService $exportService): void
     {
-        // Override strict PHP limits (FrankenPHP/Docker usually caps at 30s and 128MB)
-        set_time_limit(0);
-        ini_set('memory_limit', '1024M'); // Keep safety net
+        $task = $this->exportTaskId ? BulkExportTask::find($this->exportTaskId) : null;
 
-        if (empty($this->recordIds)) {
+        if (empty($this->recordIds) && ! $task) {
             return;
         }
 
-        // Ensure exports directory exists
-        Storage::disk('public')->makeDirectory('exports');
-        
-        $isPdf = ($this->type === 'pdf');
-        $outputExt = $isPdf ? 'pdf' : 'zip';
-        $outputFileName = 'Surat_Tugas_' . strtoupper($this->type) . '_Bulk_' . now()->format('YmdHis') . '.' . $outputExt;
-        $outputPath = Storage::disk('public')->path('exports/' . $outputFileName);
-        $outputUrl = asset('storage/exports/' . $outputFileName);
+        $result = $exportService->execute($this->recordIds, $this->type, $this->userId, $task);
 
-        $zip = null;
-        if (!$isPdf) {
-            $zip = new ZipArchive();
-            if ($zip->open($outputPath, ZipArchive::CREATE | ZipArchive::OVERWRITE) !== true) {
-                $this->notifyUser('Gagal', 'Sistem gagal membuat file ZIP.', 'danger');
-                return;
-            }
-        }
-
-        $tempFiles = [];
-        $totalProcessed = 0;
-
-        // Process in chunks of 50 to prevent RAM exhaustion
-        $chunks = array_chunk($this->recordIds, 50);
-        $totalRecords = count($this->recordIds);
-
-        Log::info("Mulai memproses Bulk " . strtoupper($this->type) . " untuk {$totalRecords} data...");
-
-        foreach ($chunks as $chunkIds) {
-            $records = SuratTugas::whereIn('id', $chunkIds)
-                ->with(['survey', 'user.profile', 'lampiranUsers.profile', 'lampiranUsers.roles'])
-                ->get();
-            
-            if ($isPdf) {
-                $this->processPdf($records, $tempFiles);
-            } else {
-                $this->processWord($records, $zip, $tempFiles);
-            }
-
-            $totalProcessed += $records->count();
-            
-            Log::info("Progres Bulk: {$totalProcessed} / {$totalRecords} selesai.");
-
-            // Clear memory after each chunk
-            unset($records);
-            gc_collect_cycles();
-        }
-
-        if (!$isPdf) {
-            $zip->close();
-        } else {
-            // MERGE PDFs using Ghostscript
-            if (count($tempFiles) > 0) {
-                // Build gs command with individual file arguments (avoids @file quoting issues)
-                $fileArgs = implode(' ', array_map('escapeshellarg', $tempFiles));
-                $outputPdfEscaped = escapeshellarg($outputPath);
-                
-                // Build Ghostscript merge command
-                $gsFlags = '-dBATCH -dNOPAUSE -q -sDEVICE=pdfwrite -dAutoRotatePages=/None';
-                
-                // Apply PDF encryption on the final merged file if master password is set
-                $settings = app(SystemSettings::class);
-                if (!empty($settings->pdf_master_password)) {
-                    $ownerPass = escapeshellarg($settings->pdf_master_password);
-                    $gsFlags .= " -sOwnerPassword={$ownerPass} -dEncryptionR=3 -dPermissions=-3904";
-                }
-                
-                $command = "gs {$gsFlags} -sOutputFile={$outputPdfEscaped} {$fileArgs} 2>&1";
-                $output = shell_exec($command);
-                
-                Log::info("Ghostscript merge complete untuk {$outputFileName}. Output: " . ($output ?: 'OK'));
-            } else {
-                Log::warning("Tidak ada file PDF yang dihasilkan untuk dimerge.");
-            }
-        }
-
-        // Clean up temp files
-        foreach ($tempFiles as $tempPath) {
-            if (file_exists($tempPath)) {
-                unlink($tempPath);
-            }
-        }
-
-        // Send Success Notification
-        $user = User::find($this->userId);
-        if ($user) {
-            try {
-                Log::info("Mengirim notifikasi ke user #{$this->userId} pada DB: " . DB::connection()->getDatabaseName());
-                
-                Notification::make()
-                    ->title('File Surat Tugas Siap!')
-                    ->body('Proses pembuatan ' . $totalProcessed . ' file ' . strtoupper($this->type) . ' telah selesai.')
-                    ->success()
-                    ->actions([
-                        Action::make('download')
-                            ->label('Download File')
-                            ->button()
-                            ->url($outputUrl)
-                            ->openUrlInNewTab(),
-                    ])
-                    ->sendToDatabase($user);
-                    
-                Log::info("Notifikasi Filament berhasil dikirim ke user #{$this->userId}.");
-            } catch (Throwable $e) {
-                Log::error("Gagal kirim notifikasi: " . $e->getMessage());
-            }
-        } else {
-            Log::warning("User #{$this->userId} tidak ditemukan untuk notifikasi.");
+        if ($result->status === BulkExportTask::STATUS_FAILED) {
+            Log::error("GenerateBulkSuratTugasZip task #{$result->id} failed: {$result->error_message}");
         }
     }
 
-    protected function processWord($records, &$zip, &$tempFiles)
+    /**
+     * Handle a job failure (e.g. worker timeout or uncaught fatal exception).
+     */
+    public function failed(Throwable $exception): void
     {
-        $settings = app(SystemSettings::class);
-        $templatePath = $settings->surat_tugas_template_path;
+        Log::error('GenerateBulkSuratTugasZip job failed: ' . $exception->getMessage(), [
+            'export_task_id' => $this->exportTaskId,
+            'type' => $this->type,
+            'user_id' => $this->userId,
+            'exception' => $exception,
+        ]);
 
-        if (!$templatePath || !file_exists(storage_path('app/public/' . $templatePath))) {
-            $this->notifyUser('Gagal', 'Template Word belum diupload di Pengaturan Sistem.', 'danger');
+        if (! $this->exportTaskId) {
             return;
         }
 
-        foreach ($records as $record) {
-            $template = new TemplateProcessor(storage_path('app/public/' . $templatePath));
-
-            $template->setValue('nomor_surat', $record->nomor_surat);
-            $template->setValue('nama_pegawai', $record->user->profile->full_name ?? $record->user->name);
-            $template->setValue('nip_pegawai', '-');
-            $template->setValue('jabatan_pegawai', $record->user->profile->jabatan ?? '-');
-            $template->setValue('jabatan_tugas', $record->jabatan);
-            $template->setValue('keperluan', $record->keperluan);
-            $template->setValue('dasar_surat', $record->survey?->dasar_surat ?? '-');
-            $template->setValue('tempat_tugas', $record->tempat_tugas ?? '-');
-            $template->setValue('tanggal_surat', $record->tanggal->translatedFormat('d F Y'));
-
-            $periodeTugas = SuratTugasResource::formatPeriodeTugas($record->waktu_mulai, $record->waktu_selesai);
-            $template->setValue('periode_tugas', $periodeTugas);
-
-            $template->setValue('nama_kepala', $record->signer_name);
-            $template->setValue('nip_kepala', $record->signer_nip);
-            $template->setValue('jabatan_kepala', $record->signer_title);
-            $template->setValue('kota_penetapan', $record->signer_city);
-
-            $safeFilename = str_replace(['/', '\\'], '_', $record->nomor_surat);
-            $fileName = "Surat_Tugas_{$safeFilename}.docx";
-            $tempPath = storage_path('app/temp_bulk_word_' . uniqid() . '.docx');
-            
-            $template->saveAs($tempPath);
-            $tempFiles[] = $tempPath;
-            $zip->addFile($tempPath, $fileName);
-            
-            unset($template);
-        }
-    }
-
-    protected function processPdf($records, &$tempFiles)
-    {
-        $pdfService = app(SuratTugasPdfService::class);
-
-        foreach ($records as $record) {
-            try {
-                $viewData = $pdfService->buildViewData($record, false);
-
-                $pdf = Pdf::loadView('surat-tugas.pdf_table_layout', $viewData)->setPaper('a4', 'portrait');
-
-                // NOTE: Encryption is NOT applied here for bulk merge.
-                // Ghostscript cannot read encrypted PDFs, so encryption is applied
-                // on the final merged PDF via Ghostscript's -sOwnerPassword flag.
-
-                $surveyName = $record->survey ? str_replace(['/', '\\', ' '], ['_', '_', '_'], $record->survey->name) : 'NoSurvey';
-                $userName = str_replace(['/', '\\', ' '], ['_', '_', '_'], $record->user->name);
-                $nomorSurat = str_replace(['/', '\\'], '_', $record->nomor_surat);
-                
-                $fileName = "{$nomorSurat}-{$surveyName}-{$userName}.pdf";
-                $tempPath = storage_path('app/temp_bulk_pdf_' . uniqid() . '.pdf');
-                
-                file_put_contents($tempPath, $pdf->output());
-                $tempFiles[] = $tempPath;
-                
-                // Clean up heavy DomPDF objects
-                unset($pdf);
-            } catch (Throwable $e) {
-                Log::warning("Skipped PDF for SuratTugas #{$record->id} ({$record->nomor_surat}): " . $e->getMessage());
-                continue;
-            }
-        }
-    }
-
-    protected function notifyUser($title, $body, $status)
-    {
-        $user = User::find($this->userId);
-        if ($user) {
-            Notification::make()
-                ->title($title)
-                ->body($body)
-                ->status($status)
-                ->sendToDatabase($user);
+        $task = BulkExportTask::find($this->exportTaskId);
+        if ($task && $task->status !== BulkExportTask::STATUS_COMPLETED) {
+            $task->update([
+                'status' => BulkExportTask::STATUS_FAILED,
+                'current_stage' => 'Gagal memproses ekspor.',
+                'error_message' => $exception->getMessage(),
+            ]);
         }
     }
 }
