@@ -9,7 +9,10 @@ use App\Services\SuratTugasBulkExportService;
 use App\Settings\SystemSettings;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Storage;
+use PhpOffice\PhpWord\IOFactory;
+use PhpOffice\PhpWord\PhpWord;
 use Spatie\Permission\Models\Role;
+use Symfony\Component\Process\Process;
 
 uses(RefreshDatabase::class);
 
@@ -252,4 +255,188 @@ it('delegates GenerateBulkSuratTugasZip handle to SuratTugasBulkExportService', 
     $job->handle($mockService);
 
     expect($task->fresh()->status)->toBe(BulkExportTask::STATUS_COMPLETED);
+});
+
+it('marks word bulk export task failed when template is missing', function () {
+    $owner = User::factory()->create();
+    $survey = Survey::create([
+        'name' => 'Survei Word Missing',
+        'dasar_surat' => 'DIPA 2026',
+        'start_date' => '2026-12-16',
+        'end_date' => '2026-12-17',
+        'is_active' => true,
+    ]);
+    $st = makeSuratTugasForBulk($owner, $survey, 301);
+
+    $result = app(SuratTugasBulkExportService::class)->execute([$st->id], BulkExportTask::TYPE_WORD, $owner->id);
+
+    expect($result->status)->toBe(BulkExportTask::STATUS_FAILED);
+    expect($result->error_message)->toContain('Template Word belum diupload');
+});
+
+it('exports word documents into a zip archive and marks task completed', function () {
+    $owner = User::factory()->create(['name' => 'Petugas Word']);
+    $owner->profile->update([
+        'full_name' => 'Petugas Word, S.Stat',
+        'jabatan' => 'Statistisi',
+    ]);
+
+    $survey = Survey::create([
+        'name' => 'Survei Word OK',
+        'dasar_surat' => 'DIPA 2026',
+        'start_date' => '2026-12-16',
+        'end_date' => '2026-12-17',
+        'is_active' => true,
+    ]);
+
+    $st1 = makeSuratTugasForBulk($owner, $survey, 302);
+    $st2 = makeSuratTugasForBulk($owner, $survey, 303);
+
+    $phpWord = new PhpWord();
+    $section = $phpWord->addSection();
+    $section->addText('Nomor: ${nomor_surat} - Nama: ${nama_pegawai} - Periode: ${periode_tugas}');
+
+    Storage::disk('public')->makeDirectory('templates');
+    $templateRelative = 'templates/surat_tugas_test.docx';
+    $templateFull = Storage::disk('public')->path($templateRelative);
+    IOFactory::createWriter($phpWord, 'Word2007')->save($templateFull);
+
+    SystemSettings::fake(array_merge(SystemSettings::defaults(), [
+        'surat_tugas_template_path' => $templateRelative,
+    ]));
+
+    $result = app(SuratTugasBulkExportService::class)->execute(
+        [$st1->id, $st2->id],
+        BulkExportTask::TYPE_WORD,
+        $owner->id
+    );
+
+    expect($result->status)->toBe(BulkExportTask::STATUS_COMPLETED);
+    expect($result->progress_percent)->toBe(100);
+    expect($result->processed_records)->toBe(2);
+    expect($result->file_path)->toEndWith('.zip');
+    expect(Storage::disk('public')->exists($result->file_path))->toBeTrue();
+
+    $zip = new ZipArchive();
+    expect($zip->open(Storage::disk('public')->path($result->file_path)))->toBeTrue();
+    expect($zip->numFiles)->toBe(2);
+    $docXml = $zip->getFromName('Surat_Tugas_B-0302_33210_KP.650_2026.docx');
+    $zip->close();
+
+    expect($docXml)->not->toBeFalse();
+});
+
+it('rejects invalid export types and marks task failed', function () {
+    $owner = User::factory()->create();
+
+    $result = app(SuratTugasBulkExportService::class)->execute([1], 'csv', $owner->id);
+
+    expect($result->status)->toBe(BulkExportTask::STATUS_FAILED);
+    expect($result->error_message)->toContain('Tipe ekspor tidak valid');
+});
+
+it('throws when mergePdfFiles receives empty or missing input files', function () {
+    $service = app(SuratTugasBulkExportService::class);
+    $outputPath = storage_path('app/test_empty_merge_' . uniqid() . '.pdf');
+
+    expect(fn () => $service->mergePdfFiles([], $outputPath))
+        ->toThrow(RuntimeException::class, 'Tidak ada file PDF valid untuk digabungkan.');
+
+    expect(fn () => $service->mergePdfFiles([storage_path('app/nonexistent_' . uniqid() . '.pdf')], $outputPath))
+        ->toThrow(RuntimeException::class, 'Tidak ada file PDF valid untuk digabungkan.');
+});
+
+it('throws when mergePdfFiles finds neither qpdf nor gs binary', function () {
+    $input = storage_path('app/test_input_' . uniqid() . '.pdf');
+    $output = storage_path('app/test_output_' . uniqid() . '.pdf');
+    file_put_contents($input, '%PDF-1.4 dummy');
+
+    try {
+        $service = Mockery::mock(SuratTugasBulkExportService::class)->makePartial();
+        $service->shouldAllowMockingProtectedMethods();
+        $service->shouldReceive('hasBinary')->with('qpdf')->andReturn(false);
+        $service->shouldReceive('hasBinary')->with('gs')->andReturn(false);
+
+        expect(fn () => $service->mergePdfFiles([$input], $output))
+            ->toThrow(RuntimeException::class, 'Binary penggabung PDF (qpdf atau gs) tidak ditemukan.');
+    } finally {
+        @unlink($input);
+        @unlink($output);
+    }
+});
+
+it('builds qpdf merge args with warning-exit-0 and 256-bit AES encryption when password is set', function () {
+    $service = app(SuratTugasBulkExportService::class);
+
+    $encryptedArgs = $service->buildQpdfMergeArgs(['/tmp/a.pdf', '/tmp/b.pdf'], '/tmp/out.pdf', 'secret123');
+    expect($encryptedArgs)->toBe([
+        'qpdf',
+        '--warning-exit-0',
+        '--empty',
+        '--pages',
+        '/tmp/a.pdf',
+        '/tmp/b.pdf',
+        '--',
+        '--encrypt',
+        '',
+        'secret123',
+        '256',
+        '--print=full',
+        '--modify=none',
+        '--',
+        '/tmp/out.pdf',
+    ]);
+
+    $plainArgs = $service->buildQpdfMergeArgs(['/tmp/a.pdf'], '/tmp/out.pdf', null);
+    expect($plainArgs)->toBe([
+        'qpdf',
+        '--warning-exit-0',
+        '--empty',
+        '--pages',
+        '/tmp/a.pdf',
+        '--',
+        '/tmp/out.pdf',
+    ]);
+});
+
+it('falls back to Ghostscript when qpdf fails during mergePdfFiles', function () {
+    $input = storage_path('app/test_qpdf_fb_in_' . uniqid() . '.pdf');
+    $output = storage_path('app/test_qpdf_fb_out_' . uniqid() . '.pdf');
+    file_put_contents($input, '%PDF-1.4 dummy');
+
+    try {
+        $failedQpdf = Mockery::mock(Process::class);
+        $failedQpdf->shouldReceive('run')->once();
+        $failedQpdf->shouldReceive('isSuccessful')->once()->andReturn(false);
+        $failedQpdf->shouldReceive('getErrorOutput')->once()->andReturn('qpdf error');
+
+        $okGs = Mockery::mock(Process::class);
+        $okGs->shouldReceive('run')->once()->andReturnUsing(function () use ($output) {
+            file_put_contents($output, '%PDF-1.4 gs-fallback');
+
+            return 0;
+        });
+        $okGs->shouldReceive('isSuccessful')->once()->andReturn(true);
+
+        $service = Mockery::mock(SuratTugasBulkExportService::class)->makePartial();
+        $service->shouldAllowMockingProtectedMethods();
+        $service->shouldReceive('hasBinary')->with('qpdf')->andReturn(true);
+        $service->shouldReceive('hasBinary')->with('gs')->andReturn(true);
+        $service->shouldReceive('createProcess')
+            ->once()
+            ->withArgs(fn (array $cmd) => $cmd[0] === 'qpdf')
+            ->andReturn($failedQpdf);
+        $service->shouldReceive('createProcess')
+            ->once()
+            ->withArgs(fn (array $cmd) => $cmd[0] === 'gs')
+            ->andReturn($okGs);
+
+        $service->mergePdfFiles([$input], $output, 'masterpass');
+
+        expect(file_exists($output))->toBeTrue();
+        expect(file_get_contents($output))->toBe('%PDF-1.4 gs-fallback');
+    } finally {
+        @unlink($input);
+        @unlink($output);
+    }
 });

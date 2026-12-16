@@ -57,6 +57,10 @@ class SuratTugasBulkExportService
         $manifestFiles = [];
 
         try {
+            if (! in_array($type, [BulkExportTask::TYPE_PDF, BulkExportTask::TYPE_WORD], true)) {
+                throw new RuntimeException("Tipe ekspor tidak valid: {$type}.");
+            }
+
             if (empty($orderedIds)) {
                 throw new RuntimeException('Tidak ada data Surat Tugas yang dipilih.');
             }
@@ -190,61 +194,104 @@ class SuratTugasBulkExportService
             mkdir($outputDir, 0755, true);
         }
 
+        $merged = false;
+
         if ($this->hasBinary('qpdf')) {
-            $args = ['qpdf', '--empty', '--pages', ...$validInputs, '--'];
-
-            if (! empty($ownerPassword)) {
-                $args = array_merge($args, ['--encrypt', '', $ownerPassword, '128', '--print=full', '--modify=none', '--']);
-            }
-
-            $args[] = $outputPath;
-            $process = new Process($args, null, null, null, 180);
+            $args = $this->buildQpdfMergeArgs($validInputs, $outputPath, $ownerPassword);
+            $process = $this->createProcess($args, 180);
             $process->run();
 
-            if (! $process->isSuccessful()) {
+            if ($process->isSuccessful() && file_exists($outputPath) && filesize($outputPath) > 0) {
+                $merged = true;
+            } else {
                 $error = trim($process->getErrorOutput() ?: $process->getOutput());
-                throw new RuntimeException("qpdf gagal menggabungkan PDF: {$error}");
+                if ($this->hasBinary('gs')) {
+                    Log::warning("qpdf merge gagal, fallback ke Ghostscript: {$error}");
+                } else {
+                    throw new RuntimeException("qpdf gagal menggabungkan PDF: {$error}");
+                }
             }
-        } elseif ($this->hasBinary('gs')) {
-            $ownerFlags = [];
-            if (! empty($ownerPassword)) {
-                $ownerFlags = [
-                    "-sOwnerPassword={$ownerPassword}",
-                    '-dEncryptionR=3',
-                    '-dPermissions=-3904',
-                ];
+        }
+
+        if (! $merged) {
+            if (! $this->hasBinary('gs')) {
+                throw new RuntimeException('Binary penggabung PDF (qpdf atau gs) tidak ditemukan.');
             }
 
-            $args = array_merge(
-                [
-                    'gs',
-                    '-dBATCH',
-                    '-dNOPAUSE',
-                    '-q',
-                    '-sDEVICE=pdfwrite',
-                    '-dAutoRotatePages=/None',
-                    '-dDetectDuplicateImages=true',
-                    '-dCompressFonts=true',
-                ],
-                $ownerFlags,
-                ["-sOutputFile={$outputPath}"],
-                $validInputs
-            );
-
-            $process = new Process($args, null, null, null, 180);
+            $args = $this->buildGhostscriptMergeArgs($validInputs, $outputPath, $ownerPassword);
+            $process = $this->createProcess($args, 180);
             $process->run();
 
             if (! $process->isSuccessful()) {
                 $error = trim($process->getErrorOutput() ?: $process->getOutput());
                 throw new RuntimeException("Ghostscript gagal menggabungkan PDF: {$error}");
             }
-        } else {
-            throw new RuntimeException('Binary penggabung PDF (qpdf atau gs) tidak ditemukan.');
         }
 
         if (! file_exists($outputPath) || filesize($outputPath) === 0) {
             throw new RuntimeException('File PDF hasil penggabungan kosong atau tidak ditemukan.');
         }
+    }
+
+    /**
+     * Build qpdf command arguments using AES-256 encryption and warning-exit-0 for qpdf 11+ compatibility.
+     *
+     * @param  array<int, string>  $inputPaths
+     * @return array<int, string>
+     */
+    public function buildQpdfMergeArgs(array $inputPaths, string $outputPath, ?string $ownerPassword = null): array
+    {
+        $args = ['qpdf', '--warning-exit-0', '--empty', '--pages', ...$inputPaths, '--'];
+
+        if (! empty($ownerPassword)) {
+            $args = array_merge($args, ['--encrypt', '', $ownerPassword, '256', '--print=full', '--modify=none', '--']);
+        }
+
+        $args[] = $outputPath;
+
+        return $args;
+    }
+
+    /**
+     * Build Ghostscript command arguments for PDF merging and optional owner password encryption.
+     *
+     * @param  array<int, string>  $inputPaths
+     * @return array<int, string>
+     */
+    public function buildGhostscriptMergeArgs(array $inputPaths, string $outputPath, ?string $ownerPassword = null): array
+    {
+        $ownerFlags = [];
+        if (! empty($ownerPassword)) {
+            $ownerFlags = [
+                "-sOwnerPassword={$ownerPassword}",
+                '-dEncryptionR=3',
+                '-dPermissions=-3904',
+            ];
+        }
+
+        return array_merge(
+            [
+                'gs',
+                '-dBATCH',
+                '-dNOPAUSE',
+                '-q',
+                '-sDEVICE=pdfwrite',
+                '-dAutoRotatePages=/None',
+                '-dDetectDuplicateImages=true',
+                '-dCompressFonts=true',
+            ],
+            $ownerFlags,
+            ["-sOutputFile={$outputPath}"],
+            $inputPaths
+        );
+    }
+
+    /**
+     * @param  array<int, string>  $command
+     */
+    protected function createProcess(array $command, int $timeout = 180): Process
+    {
+        return new Process($command, null, null, null, $timeout);
     }
 
     /**
@@ -386,39 +433,55 @@ class SuratTugasBulkExportService
         }
 
         $processes = [];
-        foreach (array_chunk($orderedIds, $batchSize) as $batchIndex => $batchIds) {
-            $manifest = [];
-            foreach ($batchIds as $id) {
-                $manifest[(string) $id] = $pathById[$id];
+        try {
+            foreach (array_chunk($orderedIds, $batchSize) as $batchIndex => $batchIds) {
+                $manifest = [];
+                foreach ($batchIds as $id) {
+                    $manifest[(string) $id] = $pathById[$id];
+                }
+
+                $manifestPath = storage_path("app/temp_bulk_manifest_{$task->id}_{$batchIndex}_" . uniqid() . '.json');
+                $manifestFiles[] = $manifestPath;
+                file_put_contents($manifestPath, json_encode($manifest, JSON_THROW_ON_ERROR));
+
+                $process = new Process([
+                    PHP_BINARY,
+                    base_path('artisan'),
+                    'app:render-surat-tugas-pdf-batch',
+                    (string) $task->id,
+                    $manifestPath,
+                ], base_path(), null, null, 600);
+                $process->start();
+                $processes[] = $process;
             }
 
-            $manifestPath = storage_path("app/temp_bulk_manifest_{$task->id}_{$batchIndex}_" . uniqid() . '.json');
-            $manifestFiles[] = $manifestPath;
-            file_put_contents($manifestPath, json_encode($manifest, JSON_THROW_ON_ERROR));
+            $lastProcessed = -1;
+            while ($this->hasRunningProcesses($processes)) {
+                usleep(150000);
+                $freshTask = $task->fresh();
+                if (! $freshTask) {
+                    continue;
+                }
 
-            $process = new Process([
-                PHP_BINARY,
-                base_path('artisan'),
-                'app:render-surat-tugas-pdf-batch',
-                (string) $task->id,
-                $manifestPath,
-            ], base_path(), null, null, 600);
-            $process->start();
-            $processes[] = $process;
-        }
-
-        while ($this->hasRunningProcesses($processes)) {
-            usleep(150000);
-            $freshTask = $task->fresh();
-            if ($freshTask) {
                 $processed = min($total, (int) $freshTask->processed_records);
-                $percent = 5 + (int) floor(($processed / max(1, $total)) * 80);
+                if ($processed !== $lastProcessed) {
+                    $lastProcessed = $processed;
+                    $percent = 5 + (int) floor(($processed / max(1, $total)) * 80);
 
-                $task->update([
-                    'progress_percent' => min(85, $percent),
-                    'current_stage' => "Merender PDF ({$processed}/{$total})...",
-                ]);
+                    $task->update([
+                        'progress_percent' => min(85, $percent),
+                        'current_stage' => "Merender PDF ({$processed}/{$total})...",
+                    ]);
+                }
             }
+        } catch (Throwable $e) {
+            foreach ($processes as $process) {
+                if ($process->isRunning()) {
+                    $process->stop(0);
+                }
+            }
+
+            throw $e;
         }
 
         foreach ($processes as $index => $process) {
@@ -460,7 +523,7 @@ class SuratTugasBulkExportService
         $settings = app(SystemSettings::class);
         $templatePath = $settings->surat_tugas_template_path;
 
-        if (! $templatePath || ! file_exists(storage_path('app/public/' . $templatePath))) {
+        if (! $templatePath || ! Storage::disk('public')->exists($templatePath)) {
             throw new RuntimeException('Template Word belum diupload di Pengaturan Sistem.');
         }
 
@@ -470,22 +533,22 @@ class SuratTugasBulkExportService
         }
 
         try {
-            $fullTemplatePath = storage_path('app/public/' . $templatePath);
+            $fullTemplatePath = Storage::disk('public')->path($templatePath);
             $total = $records->count();
             $processed = 0;
 
             foreach ($records as $record) {
                 $template = new TemplateProcessor($fullTemplatePath);
 
-                $template->setValue('nomor_surat', $record->nomor_surat);
-                $template->setValue('nama_pegawai', $record->user->profile->full_name ?? $record->user->name);
+                $template->setValue('nomor_surat', $record->nomor_surat ?? '-');
+                $template->setValue('nama_pegawai', $record->user?->profile?->full_name ?? $record->user?->name ?? '-');
                 $template->setValue('nip_pegawai', '-');
-                $template->setValue('jabatan_pegawai', $record->user->profile->jabatan ?? '-');
-                $template->setValue('jabatan_tugas', $record->jabatan);
-                $template->setValue('keperluan', $record->keperluan);
+                $template->setValue('jabatan_pegawai', $record->user?->profile?->jabatan ?? '-');
+                $template->setValue('jabatan_tugas', $record->jabatan ?? '-');
+                $template->setValue('keperluan', $record->keperluan ?? '-');
                 $template->setValue('dasar_surat', $record->survey?->dasar_surat ?? '-');
                 $template->setValue('tempat_tugas', $record->tempat_tugas ?? '-');
-                $template->setValue('tanggal_surat', $record->tanggal->translatedFormat('d F Y'));
+                $template->setValue('tanggal_surat', $record->tanggal?->translatedFormat('d F Y') ?? '-');
 
                 $periodeTugas = SuratTugasPdfService::formatPeriodeTugas($record->waktu_mulai, $record->waktu_selesai);
                 $template->setValue('periode_tugas', $periodeTugas);
