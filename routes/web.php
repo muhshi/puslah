@@ -98,6 +98,7 @@ Route::middleware(['auth'])->group(function () {
     Route::get('/storage/download-file', [\App\Http\Controllers\FileDownloadController::class, 'downloadStorageFile']);
     Route::get('/laporan-perjalanan-dinas/{record}/download-photos', [\App\Http\Controllers\FileDownloadController::class, 'downloadLpdPhotosZip'])->name('lpd.download-photos-zip');
     Route::get('/laporan-lembur/{record}/download-photos', [\App\Http\Controllers\FileDownloadController::class, 'downloadLemburPhotosZip'])->name('laporan-lembur.download-photos-zip');
+    Route::get('/bulk-exports/{bulkExport:uuid}/download', [\App\Http\Controllers\BulkExportController::class, 'download'])->name('bulk-exports.download');
 
     // Manajemen Wadah KIPAPP dari Modal
     Route::post('/bukti-dukung/wadah', [\App\Http\Controllers\SharedWorkReportController::class, 'store'])->name('shared-work-report.store');
