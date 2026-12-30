@@ -9,6 +9,7 @@ use App\Models\Survey;
 use App\Models\User;
 use App\Settings\SystemSettings;
 use Carbon\Carbon;
+use Filament\Notifications\Notification;
 use Filament\Resources\Pages\CreateRecord;
 use Illuminate\Validation\ValidationException;
 
@@ -19,6 +20,7 @@ class CreateSuratTugas extends CreateRecord
     public $is_sppd = false;
     public $sppdData = [];
     public array $lampiranUserIds = [];
+    public ?string $softOverlapWarning = null;
 
     public function mount(): void
     {
@@ -44,25 +46,73 @@ class CreateSuratTugas extends CreateRecord
 
     protected function mutateFormDataBeforeCreate(array $data): array
     {
-        $abaikanValidasi = $data['abaikan_validasi'] ?? false;
-        
-        if (!$abaikanValidasi && ($overlap = SuratTugas::getOverlap($data['user_id'], $data['survey_id'] ?? null, $data['waktu_mulai'] ?? null, $data['waktu_selesai'] ?? null))) {
-            $user = User::find($data['user_id']);
-            $userName = $user ? $user->name : 'Pegawai ini';
-            $overlapMsg = SuratTugas::formatOverlapMessage($userName, $overlap);
+        $canBypass = SuratTugas::canBypassOverlap(auth()->user());
+        $abaikanValidasi = $canBypass && (bool) ($data['abaikan_validasi'] ?? false);
+        $manualReason = trim((string) ($data['overlap_reason'] ?? ''));
+
+        if ($abaikanValidasi && $manualReason === '') {
             throw ValidationException::withMessages([
-                'waktu_mulai' => $overlapMsg,
-                'waktu_selesai' => $overlapMsg,
+                'data.overlap_reason' => 'Alasan Tumpang Tindih wajib diisi ketika mengizinkan tumpang tindih tanggal.',
             ]);
         }
 
-        if (!$abaikanValidasi && SuratTugas::isTerlampirUserId($data['user_id'])) {
-            SuratTugasFormFactory::validateLampiranOverlapsForForm(
+        $this->softOverlapWarning = null;
+        $softOverlap = null;
+        $softUserName = null;
+
+        if (SuratTugas::isTerlampirUserId($data['user_id'])) {
+            $classification = SuratTugas::classifyLampiranOverlap(
                 $data['lampiran_user_ids'] ?? [],
                 $data['survey_id'] ?? null,
                 $data['waktu_mulai'] ?? null,
                 $data['waktu_selesai'] ?? null
             );
+
+            if (! $abaikanValidasi && $classification['blocking'] !== null) {
+                throw ValidationException::withMessages([
+                    'data.lampiran_user_ids' => SuratTugas::formatOverlapMessage(
+                        $classification['blocking']['user']->name,
+                        $classification['blocking']['overlap']
+                    ),
+                ]);
+            }
+
+            if ($classification['soft'] !== null) {
+                $softOverlap = $classification['soft']['overlap'];
+                $softUserName = $classification['soft']['user']->name;
+            }
+        } else {
+            $classification = SuratTugas::classifyOverlap(
+                (int) $data['user_id'],
+                $data['survey_id'] ?? null,
+                $data['waktu_mulai'] ?? null,
+                $data['waktu_selesai'] ?? null
+            );
+
+            if (! $abaikanValidasi && $classification['blocking'] !== null) {
+                $user = User::find($data['user_id']);
+                $userName = $user ? $user->name : 'Pegawai ini';
+                $overlapMsg = SuratTugas::formatOverlapMessage($userName, $classification['blocking']);
+                throw ValidationException::withMessages([
+                    'data.waktu_mulai' => $overlapMsg,
+                    'data.waktu_selesai' => $overlapMsg,
+                ]);
+            }
+
+            if ($classification['soft'] !== null) {
+                $softOverlap = $classification['soft'];
+                $user = User::find($data['user_id']);
+                $softUserName = $user ? $user->name : 'Pegawai';
+            }
+        }
+
+        if ($abaikanValidasi && $manualReason !== '') {
+            $data['overlap_reason'] = $manualReason;
+        } elseif ($softOverlap !== null) {
+            $data['overlap_reason'] = SuratTugas::formatSoftOverlapNote($softOverlap);
+            $this->softOverlapWarning = "{$softUserName} ({$softOverlap->nomor_surat})";
+        } else {
+            $data['overlap_reason'] = null;
         }
 
         $this->lampiranUserIds = $data['lampiran_user_ids'] ?? [];
@@ -103,6 +153,15 @@ class CreateSuratTugas extends CreateRecord
                 $sppdData['ppk_title'] = $settings->ppk_title;
             }
             $this->record->sppd()->create($sppdData);
+        }
+
+        if ($this->softOverlapWarning !== null) {
+            Notification::make()
+                ->title('Perhatian: Terdapat Surat Tugas Beririsan')
+                ->body('Pegawai memiliki ST periode panjang (>= '.SuratTugas::LONG_DURATION_THRESHOLD_DAYS." hari) yang beririsan dan dicatat otomatis: {$this->softOverlapWarning}")
+                ->warning()
+                ->persistent()
+                ->send();
         }
     }
 }

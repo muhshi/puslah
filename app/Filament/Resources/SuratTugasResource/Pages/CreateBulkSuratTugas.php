@@ -21,7 +21,6 @@ use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
-use Filament\Forms\Components\Toggle;
 use Filament\Forms\Components\ToggleButtons;
 use Filament\Forms\Concerns\InteractsWithForms;
 use Filament\Forms\Contracts\HasForms;
@@ -36,6 +35,7 @@ use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\HtmlString;
+use Illuminate\Validation\ValidationException;
 
 class CreateBulkSuratTugas extends Page implements HasForms
 {
@@ -286,11 +286,6 @@ class CreateBulkSuratTugas extends Page implements HasForms
                                         $set('nomor_urut_mulai', $nextNumber);
                                     }
                                 }),
-                            Toggle::make('abaikan_validasi')
-                                ->label('Abaikan Validasi Bentrok Tanggal')
-                                ->helperText('Hanya untuk Admin.')
-                                ->default(false)
-                                ->visible(fn() => auth()->user()?->hasAnyRole(['super_admin', 'Kepala', 'Kasubag'])),
                             DatePicker::make('waktu_mulai')
                                 ->label('Mulai')
                                 ->default(now()),
@@ -298,6 +293,8 @@ class CreateBulkSuratTugas extends Page implements HasForms
                                 ->label('Selesai')
                                 ->default(now()),
                         ])->columns(3),
+
+                        ...SuratTugasFormFactory::makeOverlapBypassFields(),
 
                         Section::make('Penomoran Surat')
                             ->description('Tentukan nomor urut awal untuk surat tugas yang akan dibuat.')
@@ -546,7 +543,15 @@ class CreateBulkSuratTugas extends Page implements HasForms
             ->keys()
             ->all();
         $regularUserIds = array_values(array_diff($userIds, $terlampirUserIds));
-        $abaikanValidasi = $data['abaikan_validasi'] ?? false;
+        $canBypass = SuratTugas::canBypassOverlap(auth()->user());
+        $abaikanValidasi = $canBypass && (bool) ($data['abaikan_validasi'] ?? false);
+        $manualReason = trim((string) ($data['overlap_reason'] ?? ''));
+
+        if ($abaikanValidasi && $manualReason === '') {
+            throw ValidationException::withMessages([
+                'data.overlap_reason' => 'Alasan Tumpang Tindih wajib diisi ketika mengizinkan tumpang tindih tanggal.',
+            ]);
+        }
 
         if (! empty($terlampirUserIds)) {
             if (empty($lampiranUserIds)) {
@@ -593,26 +598,71 @@ class CreateBulkSuratTugas extends Page implements HasForms
             ? UserProfile::whereIn('user_id', $userIds)->get()->keyBy('user_id')
             : collect();
 
+        $softWarnings = [];
+
         try {
-            DB::transaction(function () use ($userIds, $data, $settings, $klasifikasi, $year, &$currentUrut, $sumberJabatan, $jabatanManual, $jabatanLampiran, $profiles, $users, $terlampirUserIds, $lampiranUserIds, $abaikanValidasi) {
+            DB::transaction(function () use ($userIds, $data, $settings, $klasifikasi, $year, &$currentUrut, $sumberJabatan, $jabatanManual, $jabatanLampiran, $profiles, $users, $terlampirUserIds, $lampiranUserIds, $abaikanValidasi, $manualReason, &$softWarnings) {
                 $usedNumbers = array_flip(array_unique(array_merge(
                     SuratTugas::forYear($year)->lockForUpdate()->pluck('nomor_urut')->filter()->all(),
                     \App\Models\BlockedSuratTugasNumber::where('year', $year)->lockForUpdate()->pluck('nomor_urut')->all()
                 )));
 
-                if (! $abaikanValidasi && ! empty($terlampirUserIds)) {
-                    if ($conflict = SuratTugas::getFirstLampiranOverlap($lampiranUserIds, $data['survey_id'] ?? null, $data['waktu_mulai'] ?? null, $data['waktu_selesai'] ?? null)) {
-                        $overlapMsg = SuratTugas::formatOverlapMessage($conflict['user']->name, $conflict['overlap']);
+                $lampiranClassification = ['blocking' => null, 'soft' => null];
+                if (! empty($terlampirUserIds)) {
+                    $lampiranClassification = SuratTugas::classifyLampiranOverlap(
+                        $lampiranUserIds,
+                        $data['survey_id'] ?? null,
+                        $data['waktu_mulai'] ?? null,
+                        $data['waktu_selesai'] ?? null
+                    );
+
+                    if (! $abaikanValidasi && $lampiranClassification['blocking'] !== null) {
+                        $overlapMsg = SuratTugas::formatOverlapMessage(
+                            $lampiranClassification['blocking']['user']->name,
+                            $lampiranClassification['blocking']['overlap']
+                        );
                         throw new Exception("Overlap: {$overlapMsg}");
                     }
                 }
 
                 foreach ($userIds as $userId) {
-                    if (!$abaikanValidasi && ($overlap = SuratTugas::getOverlap($userId, $data['survey_id'] ?? null, $data['waktu_mulai'] ?? null, $data['waktu_selesai'] ?? null))) {
-                        $user = $users->get($userId);
-                        $userName = $user ? $user->name : 'Pegawai';
-                        $overlapMsg = SuratTugas::formatOverlapMessage($userName, $overlap);
-                        throw new Exception("Overlap: {$overlapMsg}");
+                    $isTerlampir = in_array($userId, $terlampirUserIds, true);
+                    $softOverlap = null;
+                    $softUserName = null;
+
+                    if ($isTerlampir) {
+                        if ($lampiranClassification['soft'] !== null) {
+                            $softOverlap = $lampiranClassification['soft']['overlap'];
+                            $softUserName = $lampiranClassification['soft']['user']->name;
+                        }
+                    } else {
+                        $classification = SuratTugas::classifyOverlap(
+                            $userId,
+                            $data['survey_id'] ?? null,
+                            $data['waktu_mulai'] ?? null,
+                            $data['waktu_selesai'] ?? null
+                        );
+
+                        if (! $abaikanValidasi && $classification['blocking'] !== null) {
+                            $user = $users->get($userId);
+                            $userName = $user ? $user->name : 'Pegawai';
+                            $overlapMsg = SuratTugas::formatOverlapMessage($userName, $classification['blocking']);
+                            throw new Exception("Overlap: {$overlapMsg}");
+                        }
+
+                        if ($classification['soft'] !== null) {
+                            $softOverlap = $classification['soft'];
+                            $user = $users->get($userId);
+                            $softUserName = $user ? $user->name : 'Pegawai';
+                        }
+                    }
+
+                    $recordOverlapReason = null;
+                    if ($abaikanValidasi && $manualReason !== '') {
+                        $recordOverlapReason = $manualReason;
+                    } elseif ($softOverlap !== null) {
+                        $recordOverlapReason = SuratTugas::formatSoftOverlapNote($softOverlap);
+                        $softWarnings[] = "{$softUserName} ({$softOverlap->nomor_surat})";
                     }
 
                     $currentUrut++;
@@ -624,7 +674,6 @@ class CreateBulkSuratTugas extends Page implements HasForms
 
                     $nomorSurat = SuratTugasNumberingService::formatNomorSurat($currentUrut, $klasifikasi, $year);
 
-                    $isTerlampir = in_array($userId, $terlampirUserIds, true);
                     if ($isTerlampir) {
                         $jabatanPegawai = $sumberJabatan === 'manual' ? $jabatanManual : $jabatanLampiran;
                     } else {
@@ -652,6 +701,7 @@ class CreateBulkSuratTugas extends Page implements HasForms
                         'signer_nip' => $settings->cert_signer_nip,
                         'signer_title' => $settings->cert_signer_title,
                         'signer_signature_path' => $settings->cert_signer_signature_path,
+                        'overlap_reason' => $recordOverlapReason,
                         'created_by' => auth()->id(),
                     ]);
 
@@ -660,6 +710,16 @@ class CreateBulkSuratTugas extends Page implements HasForms
                     }
                 }
             });
+
+            if (! empty($softWarnings)) {
+                $uniqueWarnings = array_values(array_unique($softWarnings));
+                Notification::make()
+                    ->title('Perhatian: Terdapat Surat Tugas Beririsan')
+                    ->body('Sebagian pegawai memiliki ST periode panjang (>= '.SuratTugas::LONG_DURATION_THRESHOLD_DAYS.' hari) yang beririsan dan dicatat otomatis: '.implode(', ', $uniqueWarnings))
+                    ->warning()
+                    ->persistent()
+                    ->send();
+            }
 
             Notification::make()
                 ->title('Berhasil membuat ' . count($userIds) . ' surat tugas')

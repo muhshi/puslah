@@ -123,7 +123,7 @@ class SuratTugasLampiranFormTest extends TestCase
             ->assertSuccessful()
             ->assertSee('2 petugas terlampir');
 
-        // abaikan_validasi = true bypasses lampiran overlap check
+        // abaikan_validasi = true bypasses lampiran overlap check (with mandatory overlap_reason)
         Livewire::test(CreateSuratTugas::class)
             ->fillForm([
                 'survey_id' => $survey2->id,
@@ -133,6 +133,7 @@ class SuratTugasLampiranFormTest extends TestCase
                 'keperluan' => 'Sakernas Override',
                 'tanggal' => '2026-03-05',
                 'abaikan_validasi' => true,
+                'overlap_reason' => 'Jadwal lapangan berbeda hari',
                 'waktu_mulai' => '2026-03-05',
                 'waktu_selesai' => '2026-03-12',
             ])

@@ -357,11 +357,6 @@ class ManageBlockedNumbers extends Page implements HasForms, HasTable
                                         ->columnSpanFull(),
 
                                     Group::make()->schema([
-                                        Toggle::make('abaikan_validasi')
-                                            ->label('Abaikan Validasi Bentrok')
-                                            ->helperText('Hanya untuk Admin.')
-                                            ->default(false)
-                                            ->visible(fn() => auth()->user()?->hasAnyRole(['super_admin', 'Kepala', 'Kasubag'])),
                                         DatePicker::make('tanggal')
                                             ->label('Tanggal Surat')
                                             ->required()
@@ -373,6 +368,8 @@ class ManageBlockedNumbers extends Page implements HasForms, HasTable
                                             ->label('Selesai')
                                             ->default(now()),
                                     ])->columns(3),
+
+                                    ...SuratTugasFormFactory::makeOverlapBypassFields(),
                                 ]),
                         ])
                         ->action(function (Collection $records, array $data) {
@@ -407,16 +404,46 @@ class ManageBlockedNumbers extends Page implements HasForms, HasTable
                                 return $record->year * 100000 + $record->nomor_urut;
                             })->values();
 
+                            $abaikanValidasi = SuratTugas::canBypassOverlap(auth()->user()) && (bool) ($data['abaikan_validasi'] ?? false);
+                            $manualReason = trim((string) ($data['overlap_reason'] ?? ''));
+
+                            if ($abaikanValidasi && $manualReason === '') {
+                                Notification::make()
+                                    ->title('Gagal membuat surat tugas')
+                                    ->body('Alasan Tumpang Tindih wajib diisi ketika mengizinkan tumpang tindih tanggal.')
+                                    ->danger()
+                                    ->send();
+
+                                return;
+                            }
+
                             $successCount = 0;
+                            $softWarnings = [];
                             try {
-                                DB::transaction(function () use ($userIds, $data, $settings, $prefix, $office, $klasifikasi, $records, &$successCount) {
+                                DB::transaction(function () use ($userIds, $data, $settings, $prefix, $office, $klasifikasi, $records, $abaikanValidasi, $manualReason, &$successCount, &$softWarnings) {
                                     foreach ($userIds as $index => $userId) {
-                                        $abaikanValidasi = $data['abaikan_validasi'] ?? false;
-                                        if (!$abaikanValidasi && ($overlap = SuratTugas::getOverlap($userId, $data['survey_id'] ?? null, $data['waktu_mulai'] ?? null, $data['waktu_selesai'] ?? null))) {
+                                        $classification = SuratTugas::classifyOverlap(
+                                            (int) $userId,
+                                            $data['survey_id'] ?? null,
+                                            $data['waktu_mulai'] ?? null,
+                                            $data['waktu_selesai'] ?? null
+                                        );
+
+                                        if (! $abaikanValidasi && $classification['blocking'] !== null) {
                                             $user = User::find($userId);
                                             $userName = $user ? $user->name : 'Pegawai';
-                                            $overlapMsg = SuratTugas::formatOverlapMessage($userName, $overlap);
+                                            $overlapMsg = SuratTugas::formatOverlapMessage($userName, $classification['blocking']);
                                             throw new Exception("Overlap: {$overlapMsg}");
+                                        }
+
+                                        $recordOverlapReason = null;
+                                        if ($abaikanValidasi && $manualReason !== '') {
+                                            $recordOverlapReason = $manualReason;
+                                        } elseif ($classification['soft'] !== null) {
+                                            $user = User::find($userId);
+                                            $userName = $user ? $user->name : 'Pegawai';
+                                            $recordOverlapReason = SuratTugas::formatSoftOverlapNote($classification['soft']);
+                                            $softWarnings[] = "{$userName} ({$classification['soft']->nomor_surat})";
                                         }
 
                                         $record = $records[$index];
@@ -446,6 +473,7 @@ class ManageBlockedNumbers extends Page implements HasForms, HasTable
                                             'signer_nip' => $settings->cert_signer_nip,
                                             'signer_title' => $settings->cert_signer_title,
                                             'signer_signature_path' => $settings->cert_signer_signature_path,
+                                            'overlap_reason' => $recordOverlapReason,
                                             'created_by' => auth()->id(),
                                         ]);
 
@@ -453,6 +481,16 @@ class ManageBlockedNumbers extends Page implements HasForms, HasTable
                                         $successCount++;
                                     }
                                 });
+
+                                if (! empty($softWarnings)) {
+                                    $uniqueWarnings = array_values(array_unique($softWarnings));
+                                    Notification::make()
+                                        ->title('Perhatian: Terdapat Surat Tugas Beririsan')
+                                        ->body('Sebagian pegawai memiliki ST periode panjang (>= '.SuratTugas::LONG_DURATION_THRESHOLD_DAYS.' hari) yang beririsan dan dicatat otomatis: '.implode(', ', $uniqueWarnings))
+                                        ->warning()
+                                        ->persistent()
+                                        ->send();
+                                }
 
                                 Notification::make()
                                     ->title('Berhasil membuat ' . $successCount . ' surat tugas')

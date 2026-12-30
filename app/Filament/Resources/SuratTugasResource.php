@@ -41,6 +41,7 @@ use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
 use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Filters\Filter;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
@@ -228,11 +229,6 @@ class SuratTugasResource extends Resource
                                     }
                                 }
                             }),
-                        Toggle::make('abaikan_validasi')
-                            ->label('Abaikan Validasi Bentrok Tanggal')
-                            ->helperText('Hanya untuk Admin. Jika diaktifkan, pegawai bisa ditugaskan di tanggal yang sama dengan survei lain.')
-                            ->default(false)
-                            ->visible(fn () => auth()->user()?->hasAnyRole(['super_admin', 'Kepala', 'Kasubag'])),
                         DatePicker::make('waktu_mulai')
                             ->label('Mulai')
                             ->default(now()),
@@ -250,6 +246,8 @@ class SuratTugasResource extends Resource
                         ->placeholder('Contoh: Kecamatan Demak')
                         ->maxLength(255)
                         ->columnSpanFull(),
+
+                    ...SuratTugasFormFactory::makeOverlapBypassFields(),
                 ])->columns(2),
 
                 Section::make('Informasi SPPD')
@@ -418,6 +416,8 @@ class SuratTugasResource extends Resource
                         'rejected' => 'danger',
                         default => 'warning',
                     })
+                    ->description(fn (SuratTugas $record): ?string => filled($record->overlap_reason) ? '⚠️ Beririsan' : null)
+                    ->tooltip(fn (SuratTugas $record): ?string => filled($record->overlap_reason) ? "Catatan Beririsan: {$record->overlap_reason}" : null)
                     ->sortable(),
                 TextColumn::make('created_at')
                     ->dateTime()
@@ -470,6 +470,9 @@ class SuratTugasResource extends Resource
                         'approved' => 'Approved',
                         'rejected' => 'Rejected',
                     ]),
+                Filter::make('beririsan')
+                    ->label('Hanya yang Beririsan')
+                    ->query(fn (Builder $query): Builder => $query->whereNotNull('overlap_reason')->where('overlap_reason', '!=', '')),
             ])
             ->recordActions([
                 Action::make('preview')

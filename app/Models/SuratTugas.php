@@ -20,7 +20,7 @@ class SuratTugas extends Model
 
     public function getActivitylogOptions(): LogOptions
     {
-        return LogOptions::defaults()->logUnguarded();
+        return LogOptions::defaults()->logFillable()->logOnlyDirty();
     }
 
     protected $table = 'surat_tugas';
@@ -44,8 +44,14 @@ class SuratTugas extends Model
         'signer_signature_path',
         'hash',
         'status',
+        'overlap_reason',
         'created_by',
     ];
+
+    public const LONG_DURATION_THRESHOLD_DAYS = 30;
+
+    /** @var array<int, string> */
+    public const OVERLAP_BYPASS_ROLES = ['super_admin', 'Kepala', 'Kasubag', 'Ketua Tim'];
 
     protected $casts = [
         'tanggal' => 'date',
@@ -531,6 +537,169 @@ class SuratTugas extends Model
     public static function hasOverlap(int $userId, ?int $surveyId, $waktuMulai, $waktuSelesai, ?int $excludeId = null): bool
     {
         return self::getOverlap($userId, $surveyId, $waktuMulai, $waktuSelesai, $excludeId) !== null;
+    }
+
+    /**
+     * Check whether a user is allowed to bypass blocking date overlaps (with a mandatory reason).
+     */
+    public static function canBypassOverlap(?User $user): bool
+    {
+        return $user?->hasAnyRole(self::OVERLAP_BYPASS_ROLES) ?? false;
+    }
+
+    /**
+     * Check whether the inclusive date span meets or exceeds the long-duration threshold (>= 30 days).
+     */
+    public static function isDurationLong(mixed $waktuMulai, mixed $waktuSelesai): bool
+    {
+        if (! $waktuMulai || ! $waktuSelesai) {
+            return false;
+        }
+
+        $start = Carbon::parse($waktuMulai)->startOfDay();
+        $end = Carbon::parse($waktuSelesai)->startOfDay();
+        $days = (int) $start->diffInDays($end, true) + 1;
+
+        return $days >= self::LONG_DURATION_THRESHOLD_DAYS;
+    }
+
+    public function isLongDuration(): bool
+    {
+        return self::isDurationLong($this->waktu_mulai, $this->waktu_selesai);
+    }
+
+    /**
+     * Classify overlapping Surat Tugas into blocking (both < 30 days) vs soft (either >= 30 days).
+     *
+     * @return array{blocking: ?self, soft: ?self}
+     */
+    public static function classifyOverlap(
+        int $userId,
+        ?int $surveyId,
+        mixed $waktuMulai,
+        mixed $waktuSelesai,
+        ?int $excludeId = null
+    ): array {
+        if (! $waktuMulai || ! $waktuSelesai) {
+            return ['blocking' => null, 'soft' => null];
+        }
+
+        if (self::isTerlampirUser(User::find($userId))) {
+            return ['blocking' => null, 'soft' => null];
+        }
+
+        $query = self::with('survey')
+            ->where(function ($query) use ($userId) {
+                $query->where('user_id', $userId)
+                    ->orWhereHas('lampiranUsers', fn ($lq) => $lq->where('users.id', $userId));
+            });
+
+        $overlaps = self::applyOverlapRangeFilter($query, $waktuMulai, $waktuSelesai, $excludeId)->get();
+        if ($overlaps->isEmpty()) {
+            return ['blocking' => null, 'soft' => null];
+        }
+
+        $incomingIsLong = self::isDurationLong($waktuMulai, $waktuSelesai);
+        $blocking = null;
+        $soft = null;
+
+        foreach ($overlaps as $candidate) {
+            if ($incomingIsLong || $candidate->isLongDuration()) {
+                $soft ??= $candidate;
+            } else {
+                $blocking ??= $candidate;
+            }
+        }
+
+        return ['blocking' => $blocking, 'soft' => $soft];
+    }
+
+    /**
+     * Classify overlapping Surat Tugas across lampiran members.
+     *
+     * @param  array<int, mixed>  $userIds
+     * @return array{blocking: ?array{user: User, overlap: self}, soft: ?array{user: User, overlap: self}}
+     */
+    public static function classifyLampiranOverlap(
+        array $userIds,
+        ?int $surveyId,
+        mixed $waktuMulai,
+        mixed $waktuSelesai,
+        ?int $excludeId = null
+    ): array {
+        if (! $waktuMulai || ! $waktuSelesai) {
+            return ['blocking' => null, 'soft' => null];
+        }
+
+        $cleanIds = collect($userIds)
+            ->filter(fn (mixed $id): bool => is_numeric($id) && (int) $id > 0)
+            ->map(fn (mixed $id): int => (int) $id)
+            ->unique()
+            ->values();
+
+        if ($cleanIds->isEmpty()) {
+            return ['blocking' => null, 'soft' => null];
+        }
+
+        $users = User::whereIn('id', $cleanIds->all())->get()->keyBy('id');
+        $eligibleIds = $cleanIds
+            ->filter(function (int $id) use ($users): bool {
+                $user = $users->get($id);
+
+                return $user !== null && ! self::isTerlampirUser($user);
+            })
+            ->values();
+
+        if ($eligibleIds->isEmpty()) {
+            return ['blocking' => null, 'soft' => null];
+        }
+
+        $eligibleIdList = $eligibleIds->all();
+        $query = self::with([
+            'survey',
+            'lampiranUsers' => fn ($lq) => $lq->select('users.id'),
+        ])->where(function ($q) use ($eligibleIdList) {
+            $q->whereIn('user_id', $eligibleIdList)
+                ->orWhereHas('lampiranUsers', fn ($lq) => $lq->whereIn('users.id', $eligibleIdList));
+        });
+
+        $overlaps = self::applyOverlapRangeFilter($query, $waktuMulai, $waktuSelesai, $excludeId)->get();
+        if ($overlaps->isEmpty()) {
+            return ['blocking' => null, 'soft' => null];
+        }
+
+        $incomingIsLong = self::isDurationLong($waktuMulai, $waktuSelesai);
+        $blocking = null;
+        $soft = null;
+
+        foreach ($eligibleIds as $userId) {
+            $userOverlaps = $overlaps->filter(fn (self $st): bool => (int) $st->user_id === $userId
+                || $st->lampiranUsers->contains('id', $userId));
+
+            foreach ($userOverlaps as $candidate) {
+                $match = ['user' => $users->get($userId), 'overlap' => $candidate];
+                if ($incomingIsLong || $candidate->isLongDuration()) {
+                    $soft ??= $match;
+                } else {
+                    $blocking ??= $match;
+                }
+            }
+        }
+
+        return ['blocking' => $blocking, 'soft' => $soft];
+    }
+
+    /**
+     * Format an automatic audit trail note when a soft (>= 30-day) overlap occurs.
+     */
+    public static function formatSoftOverlapNote(self $overlap): string
+    {
+        $surveyName = $overlap->survey?->name ?? $overlap->keperluan ?? 'Kegiatan';
+        $nomor = $overlap->nomor_surat ?: "#{$overlap->id}";
+        $tglMulai = $overlap->waktu_mulai ? Carbon::parse($overlap->waktu_mulai)->translatedFormat('d M Y') : '-';
+        $tglSelesai = $overlap->waktu_selesai ? Carbon::parse($overlap->waktu_selesai)->translatedFormat('d M Y') : '-';
+
+        return 'Beririsan otomatis (periode panjang >= '.self::LONG_DURATION_THRESHOLD_DAYS." hari) dengan {$nomor} - {$surveyName} ({$tglMulai} s/d {$tglSelesai})";
     }
 
     /**

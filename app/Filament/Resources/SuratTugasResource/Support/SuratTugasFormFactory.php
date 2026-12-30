@@ -11,6 +11,7 @@ use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\DatePicker;
 use Filament\Schemas\Components\Group;
 use Filament\Forms\Components\Toggle;
+use Filament\Notifications\Notification;
 use App\Models\BlockedSuratTugasNumber;
 use App\Models\SuratTugas;
 use App\Models\Survey;
@@ -119,11 +120,6 @@ class SuratTugasFormFactory
                 ->default(fn () => ($record && $record->year !== now()->year) ? Carbon::create($record->year, 12, 31) : now()),
 
             Group::make([
-                Toggle::make('abaikan_validasi')
-                    ->label('Abaikan Validasi Bentrok')
-                    ->helperText('Hanya untuk Admin.')
-                    ->default(false)
-                    ->visible(fn() => auth()->user()?->hasAnyRole(['super_admin', 'Kepala', 'Kasubag'])),
                 DatePicker::make('waktu_mulai')
                     ->label('Mulai')
                     ->default(now()),
@@ -131,9 +127,36 @@ class SuratTugasFormFactory
                     ->label('Selesai')
                     ->default(now()),
             ])->columns(2),
+
+            ...self::makeOverlapBypassFields(),
         ]);
 
         return $schema;
+    }
+
+    /**
+     * Komponen toggle izin tumpang tindih + alasan wajib untuk role berwenang.
+     *
+     * @return array<int, \Filament\Forms\Components\Component>
+     */
+    public static function makeOverlapBypassFields(): array
+    {
+        return [
+            Toggle::make('abaikan_validasi')
+                ->label('Izinkan Tumpang Tindih Tanggal')
+                ->helperText('Tersedia untuk Admin, Kepala, Kasubag, dan Ketua Tim (wajib mengisi alasan). ST periode panjang (>= 30 hari) otomatis diizinkan dengan catatan.')
+                ->default(false)
+                ->live()
+                ->visible(fn () => SuratTugas::canBypassOverlap(auth()->user())),
+            Textarea::make('overlap_reason')
+                ->label('Alasan Tumpang Tindih')
+                ->placeholder('Contoh: Jadwal lapangan berbeda hari (Ubinan hanya saat panen)')
+                ->rows(2)
+                ->maxLength(500)
+                ->visible(fn (Get $get) => (bool) $get('abaikan_validasi') && SuratTugas::canBypassOverlap(auth()->user()))
+                ->required(fn (Get $get) => (bool) $get('abaikan_validasi') && SuratTugas::canBypassOverlap(auth()->user()))
+                ->columnSpanFull(),
+        ];
     }
 
     /**
@@ -379,36 +402,72 @@ class SuratTugasFormFactory
     {
         $settings = app(SystemSettings::class);
         $klasifikasi = $data['kode_klasifikasi'] ?? 'KP.650';
-        $abaikanValidasi = $data['abaikan_validasi'] ?? false;
+        $abaikanValidasi = (bool) ($data['abaikan_validasi'] ?? false) && SuratTugas::canBypassOverlap(auth()->user());
+        $manualReason = trim((string) ($data['overlap_reason'] ?? ''));
         $lampiranIds = $data['lampiran_user_ids'] ?? [];
+        $softWarningSummary = null;
 
-        return DB::transaction(function () use ($record, $data, $settings, $klasifikasi, $abaikanValidasi, $lampiranIds) {
+        $suratTugas = DB::transaction(function () use ($record, $data, $settings, $klasifikasi, $abaikanValidasi, $manualReason, $lampiranIds, &$softWarningSummary) {
             $tanggalYear = Carbon::parse($data['tanggal'])->year;
             if ($tanggalYear !== (int) $record->year) {
                 throw new Exception("Tahun tanggal surat ({$tanggalYear}) harus sama dengan tahun nomor terblokir ({$record->year}).");
             }
 
-            if (! $abaikanValidasi) {
-                if (SuratTugas::isTerlampirUserId($data['user_id'])) {
-                    $lampiranOverlap = SuratTugas::getFirstLampiranOverlap(
-                        $lampiranIds,
-                        $data['survey_id'] ?? null,
-                        $data['waktu_mulai'] ?? null,
-                        $data['waktu_selesai'] ?? null
+            if ($abaikanValidasi && $manualReason === '') {
+                throw new Exception('Overlap: Alasan Tumpang Tindih wajib diisi ketika mengizinkan tumpang tindih tanggal.');
+            }
+
+            $softOverlap = null;
+            $softUserName = null;
+
+            if (SuratTugas::isTerlampirUserId($data['user_id'])) {
+                $classification = SuratTugas::classifyLampiranOverlap(
+                    $lampiranIds,
+                    $data['survey_id'] ?? null,
+                    $data['waktu_mulai'] ?? null,
+                    $data['waktu_selesai'] ?? null
+                );
+
+                if (! $abaikanValidasi && $classification['blocking'] !== null) {
+                    $overlapMsg = SuratTugas::formatOverlapMessage(
+                        $classification['blocking']['user']->name,
+                        $classification['blocking']['overlap']
                     );
-                    if ($lampiranOverlap) {
-                        $overlapMsg = SuratTugas::formatOverlapMessage(
-                            $lampiranOverlap['user']->name,
-                            $lampiranOverlap['overlap']
-                        );
-                        throw new Exception("Overlap: {$overlapMsg}");
-                    }
-                } elseif ($overlap = SuratTugas::getOverlap($data['user_id'], $data['survey_id'] ?? null, $data['waktu_mulai'] ?? null, $data['waktu_selesai'] ?? null)) {
-                    $user = User::find($data['user_id']);
-                    $userName = $user ? $user->name : 'Pegawai ini';
-                    $overlapMsg = SuratTugas::formatOverlapMessage($userName, $overlap);
                     throw new Exception("Overlap: {$overlapMsg}");
                 }
+
+                if ($classification['soft'] !== null) {
+                    $softOverlap = $classification['soft']['overlap'];
+                    $softUserName = $classification['soft']['user']->name;
+                }
+            } else {
+                $classification = SuratTugas::classifyOverlap(
+                    (int) $data['user_id'],
+                    $data['survey_id'] ?? null,
+                    $data['waktu_mulai'] ?? null,
+                    $data['waktu_selesai'] ?? null
+                );
+
+                if (! $abaikanValidasi && $classification['blocking'] !== null) {
+                    $user = User::find($data['user_id']);
+                    $userName = $user ? $user->name : 'Pegawai ini';
+                    $overlapMsg = SuratTugas::formatOverlapMessage($userName, $classification['blocking']);
+                    throw new Exception("Overlap: {$overlapMsg}");
+                }
+
+                if ($classification['soft'] !== null) {
+                    $softOverlap = $classification['soft'];
+                    $user = User::find($data['user_id']);
+                    $softUserName = $user ? $user->name : 'Pegawai';
+                }
+            }
+
+            $recordOverlapReason = null;
+            if ($abaikanValidasi && $manualReason !== '') {
+                $recordOverlapReason = $manualReason;
+            } elseif ($softOverlap !== null) {
+                $recordOverlapReason = SuratTugas::formatSoftOverlapNote($softOverlap);
+                $softWarningSummary = "{$softUserName} ({$softOverlap->nomor_surat})";
             }
 
             $nomorSurat = SuratTugasNumberingService::formatNomorSurat($record->nomor_urut, $klasifikasi, $record->year);
@@ -435,6 +494,7 @@ class SuratTugasFormFactory
                 'signer_nip' => $settings->cert_signer_nip,
                 'signer_title' => $settings->cert_signer_title,
                 'signer_signature_path' => $settings->cert_signer_signature_path,
+                'overlap_reason' => $recordOverlapReason,
                 'created_by' => auth()->id(),
             ]);
 
@@ -447,5 +507,16 @@ class SuratTugasFormFactory
 
             return $suratTugas;
         });
+
+        if ($softWarningSummary !== null) {
+            Notification::make()
+                ->title('Perhatian: Terdapat Surat Tugas Beririsan')
+                ->body('Pegawai memiliki ST periode panjang (>= '.SuratTugas::LONG_DURATION_THRESHOLD_DAYS." hari) yang beririsan dan dicatat otomatis: {$softWarningSummary}")
+                ->warning()
+                ->persistent()
+                ->send();
+        }
+
+        return $suratTugas;
     }
 }
