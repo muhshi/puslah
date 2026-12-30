@@ -52,6 +52,8 @@ class SystemSettings extends Settings
     // SPPD Settings
     public ?string $sppd_template_path;
 
+    public ?string $sppd_middle_code;
+
     public string $ppk_name;
 
     public string $ppk_nip;
@@ -114,6 +116,7 @@ class SystemSettings extends Settings
             'logo_bps_path' => null,
             'pdf_master_password' => null,
             'sppd_template_path' => null,
+            'sppd_middle_code' => null,
             'ppk_name' => '-',
             'ppk_nip' => '-',
             'ppk_title' => 'Pejabat Pembuat Komitmen',

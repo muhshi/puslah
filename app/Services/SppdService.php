@@ -53,14 +53,32 @@ class SppdService
      */
     public static function formatNomorSppd(int|string $nomorUrut, ?string $klasifikasi = 'KP.650', ?int $year = null): string
     {
+        $urut = str_pad((string) $nomorUrut, 4, '0', STR_PAD_LEFT);
+
+        return str_replace('{urut}', $urut, self::formatNomorSppdTemplate($klasifikasi, $year));
+    }
+
+    /**
+     * Format template nomor SPPD dengan placeholder {urut}.
+     */
+    public static function formatNomorSppdTemplate(?string $klasifikasi = 'KP.650', ?int $year = null): string
+    {
         $settings = app(SystemSettings::class);
         $prefix = $settings->surat_prefix ?? 'B';
         $office = $settings->office_code ?? '33210';
-        $urut = str_pad((string) $nomorUrut, 4, '0', STR_PAD_LEFT);
+        $middle = trim((string) ($settings->sppd_middle_code ?? ''), "/ \t\n\r\0\x0B");
         $klasifikasi = $klasifikasi ?: 'KP.650';
         $year = $year ?: now()->year;
 
-        return "{$prefix}-{$urut}/{$office}/SE2026/{$klasifikasi}/{$year}";
+        $segments = array_filter([
+            "{$prefix}-{urut}",
+            $office,
+            $middle !== '' ? $middle : null,
+            $klasifikasi,
+            (string) $year,
+        ]);
+
+        return implode('/', $segments);
     }
 
     /**

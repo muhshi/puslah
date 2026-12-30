@@ -8,6 +8,7 @@ use App\Models\SurveyUser;
 use App\Models\Sppd;
 use App\Models\SuratTugas;
 use App\Models\User;
+use App\Services\SppdService;
 use App\Settings\SystemSettings;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -213,9 +214,8 @@ class SuratTugasImport implements ToCollection, WithHeadingRow
                 if ($vRow['perlu_sppd']) {
                     $nextSppdUrut++;
                     $nomorUrutSppdFinal = $nextSppdUrut;
-                    $urutSppdPad = str_pad($nomorUrutSppdFinal, 4, '0', STR_PAD_LEFT);
                     $klasifikasiSppd = 'KP.650';
-                    $nomorSppd = "{$prefix}-{$urutSppdPad}/{$office}/SE2026/{$klasifikasiSppd}/{$this->year}";
+                    $nomorSppd = SppdService::formatNomorSppd($nomorUrutSppdFinal, $klasifikasiSppd, $this->year);
                 }
 
                 $suratTugasData = [

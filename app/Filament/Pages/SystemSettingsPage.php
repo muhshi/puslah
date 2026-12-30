@@ -76,6 +76,7 @@ class SystemSettingsPage extends Page implements HasForms
             'kasubag_umum_title' => $s->kasubag_umum_title ?? 'Kepala Subbagian Umum',
             'office_code' => $s->office_code ?? '33210',
             'surat_prefix' => $s->surat_prefix ?? 'B',
+            'sppd_middle_code' => $s->sppd_middle_code,
             'laporan_lembur_template_path' => $s->laporan_lembur_template_path,
             'logo_bps_path' => $s->logo_bps_path,
             'pdf_master_password' => $s->pdf_master_password,
@@ -111,6 +112,13 @@ class SystemSettingsPage extends Page implements HasForms
                                         ->label('Kota Penetapan')
                                         ->prefixIcon('heroicon-m-map-pin')
                                         ->required(),
+                                    TextInput::make('sppd_middle_code')
+                                        ->label('Kode Kegiatan Khusus SPPD (Opsional)')
+                                        ->prefixIcon('heroicon-m-tag')
+                                        ->placeholder('Kosongkan jika tidak ada (misal: SE2026)')
+                                        ->helperText('Jika kosong, format SPPD menjadi B-0001/33210/KP.650/2027.')
+                                        ->maxLength(30)
+                                        ->columnSpanFull(),
                                     FileUpload::make('logo_bps_path')
                                         ->label('Logo BPS')
                                         ->image()
