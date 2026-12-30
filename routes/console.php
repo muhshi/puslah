@@ -37,8 +37,7 @@ Artisan::command('app:clean-old-exports', function () {
     return 0;
 })->purpose('Remove bulk export files older than 7 days from public storage without modifying database records');
 
-\Illuminate\Support\Facades\Schedule::command('backup:clean')->weekly()->at('01:00');
-\Illuminate\Support\Facades\Schedule::command('backup:run')->weekly()->at('01:30');
+// Database backup ditangani di host server oleh /home/bpsdemak/scripts/daily-backup.sh (02:00 WIB, rotasi 7 hari + SHA256)
 \Illuminate\Support\Facades\Schedule::command('surveys:deactivate-expired')->daily();
 \Illuminate\Support\Facades\Schedule::command('activitylog:clean')->daily();
 \Illuminate\Support\Facades\Schedule::command('app:generate-certificates')->daily();

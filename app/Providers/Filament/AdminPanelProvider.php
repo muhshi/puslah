@@ -100,6 +100,16 @@ class AdminPanelProvider extends PanelProvider
                 Authenticate::class,
             ])
             ->renderHook('panels::head.end', fn (): string => '<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />')
+            ->renderHook('panels::head.end', function (): string {
+                $scriptUrl = trim((string) config('services.umami.script_url', ''));
+                $websiteId = trim((string) config('services.umami.website_id', ''));
+
+                if ($scriptUrl === '' || $websiteId === '') {
+                    return '';
+                }
+
+                return '<script defer src="'.e($scriptUrl).'" data-website-id="'.e($websiteId).'"></script>';
+            })
             ->renderHook('panels::body.end', fn() => view('filament.fallback-scripts'))
             ->renderHook('panels::body.end', fn () => view('filament.bulk-export-tray-hook'))
             ->plugins([
