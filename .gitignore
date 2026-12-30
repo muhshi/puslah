@@ -38,3 +38,10 @@ temp_docx/
 temp_out_docx/
 test_out.docx
 
+# Local sensitive exports / scratch artifacts
+pegawai.json
+temp_client_repo.php
+.rnd
+/*.pdf
+template surat tugas.fld/
+
