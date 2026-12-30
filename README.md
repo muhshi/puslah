@@ -54,6 +54,22 @@ composer dev
 
 ## Changelog
 
+### 2026-12-30
+- **Penguatan Keamanan P0 (`FileDownloadController`, `routes/web.php`, `routes/api.php`, `User`, `composer.lock`):**
+  - **Patch LFI / Path Traversal & IDOR (`FileDownloadController`):** Membatasi `downloadStorageFile()` hanya pada disk `public` dan direktori ter-whitelist (`laporan-foto/`, `lembur_photos/`) dengan iterasi `rawurldecode` dan verifikasi `realpath()` terhadap root storage; menambahkan pengecekan role & kepemilikan pada `downloadLpdPhotosZip()` dan `downloadLemburPhotosZip()`.
+  - **Proteksi Route Preview Surat Tugas (`routes/web.php`):** Menambahkan middleware `auth` serta validasi role/kepemilikan/anggota lampiran pada `/surat-tugas/preview/{id?}` agar data PII pegawai tidak terekspos ke publik.
+  - **Sanitasi Kredensial `User` & Rate Limiting API (`User`, `routes/api.php`):** Menyembunyikan `sipetra_token`, `sipetra_refresh_token`, dan `telegram_auth_token` di `$hidden`, membatasi `LogsActivity` dengan `logOnly(['name', 'email', 'sipetra_id', 'telegram_chat_id'])` agar password/token tidak masuk tabel `activity_log`, mengaktifkan trait `Laravel\Sanctum\HasApiTokens`, serta menambahkan `throttle:5,1` pada `POST /api/login`.
+  - **Pembersihan Repo & Patch Advisory Dependensi (`.gitignore`, `.env.example`, `composer.json`, `composer.lock`):** Menghapus pelacakan berkas sensitif/sampah (`pegawai.json`, contoh PDF, `temp_client_repo.php`, `.rnd`, `template surat tugas.fld/`, `ClientResource.php.disabled`), mengosongkan `APP_KEY` di `.env.example`, mengunci constraint `nutgram/nutgram: ^4.53` & `nutgram/laravel: ^1.8`, serta memperbarui paket Composer sehingga **104 security advisories turun menjadi 0**.
+- **Kesiapan Pergantian Tahun 2027 Surat Tugas & SPPD (`SuratTugas`, `SuratTugasResource`, `SppdService`, `SystemSettings`, `CreateBulkSuratTugas`, `ManageBlockedNumbers`):**
+  - Menambahkan `SelectFilter` **Tahun** (default tahun berjalan dengan opsi **Semua Tahun** agar arsip 2025/2026 tetap mudah diakses) serta mengurutkan tabel berdasarkan tahun dan nomor urut (`orderByYearAndNumber('desc')`) sehingga nomor `0001/2027` tampil di baris teratas.
+  - Menghapus hardcode `/SE2026` di 6 lokasi penomoran SPPD dan menjadikannya pengaturan opsional `sppd_middle_code` di `SystemSettings` & `SystemSettingsPage` (default kosong: `B-0001/33210/KP.650/2027`).
+  - Menambahkan proteksi agar tanggal pada Surat Tugas berstatus `approved` tidak menimpa `nomor_surat` lama, memvalidasi kesesuaian tahun pada pemakaian nomor terblokir (`SuratTugasFormFactory`, `ManageBlockedNumbers`), serta mengunci pembacaan nomor terpakai dengan `lockForUpdate()` di dalam transaksi `CreateBulkSuratTugas`.
+- **Perbaikan Bug Fungsional, Optimasi Query, & Pembersihan Tabel Yatim (`CertificateController`, `SuratTugas`, `Sppd`, `ListSuratTugas`, `routes/console.php`, `LeaveAndRecapTest`):**
+  - Memperbaiki pengecekan role pada `syncPejabatBulk` (`Kepala`/`Kasubag`), mengganti `$user->roles[0]->name` menjadi `$user->hasRole('super_admin')` di `CertificateController`, menghapus penjadwalan `inspire` per jam, serta memperbaiki 2 tes berbasis tanggal di `LeaveAndRecapTest`.
+  - Mengganti query `whereYear('tanggal', $year)` menjadi range `whereBetween` (`scopeForYear`) agar index `idx_surat_tugas_tanggal_nomor_urut` aktif digunakan, melakukan scoping badge tab `ListSuratTugas`, serta menambahkan migrasi aditif `2026_12_30_110000_drop_orphan_pulse_tables` untuk membuang tabel yatim `pulse_*`.
+- **Perapihan Menu Sidebar DINAMIT (`AdminPanelProvider` & 19 Resource/Page Filament):**
+  - Mendaftarkan urutan grup eksplisit: Top-level (`Dashboard`, `Survei Saya`), **Kegiatan & Survei**, **Surat & Laporan**, **Presensi & Izin**, dan **Pengaturan & Akses** (*collapsed* default di paling bawah, termasuk `Hak Akses (Roles)` & `Leaderboard (Prototype)`), dengan 20 ikon unik bergaya `heroicon-o-*` dan mempertahankan akses khusus `PhotoStamp`.
+
 ### 2026-12-16
 - **Peningkatan Kecepatan, Pelacakan Progres Real-Time, & UI Unduh Ekspor Massal Surat Tugas (`SuratTugasBulkExportService`, `BulkExportTask`, `BulkExportProgressTray`, `BulkExportReadyBannerWidget`):**
   - **Ketahanan Worker & Konfigurasi Queue (`Dockerfile`, `docker-compose.yml`, `config/queue.php`):** Menambahkan paket `qpdf` pada image container, memperbarui `docker-compose.yml` agar `puslah-worker` menunggu kesiapan `puslah-redis` (*healthy*), serta menaikkan `retry_after` koneksi queue `database` menjadi `660` detik (default `DB_QUEUE_RETRY_AFTER`) agar job ekspor besar tidak ter-retry prematur.
