@@ -69,9 +69,9 @@ composer dev
   - Mengganti query `whereYear('tanggal', $year)` menjadi range `whereBetween` (`scopeForYear`) agar index `idx_surat_tugas_tanggal_nomor_urut` aktif digunakan, melakukan scoping badge tab `ListSuratTugas`, serta menambahkan migrasi aditif `2026_12_30_110000_drop_orphan_pulse_tables` untuk membuang tabel yatim `pulse_*`.
 - **Perapihan Menu Sidebar DINAMIT (`AdminPanelProvider` & 19 Resource/Page Filament):**
   - Mendaftarkan urutan grup eksplisit: Top-level (`Dashboard`, `Survei Saya`), **Kegiatan & Survei**, **Surat & Laporan**, **Presensi & Izin**, dan **Pengaturan & Akses** (*collapsed* default di paling bawah, termasuk `Hak Akses (Roles)` & `Leaderboard (Prototype)`), dengan 20 ikon unik bergaya `heroicon-o-*` dan mempertahankan akses khusus `PhotoStamp`.
-- **Integrasi Umami Analytics & Pembersihan Scheduler Backup (`AdminPanelProvider`, `config/services.php`, `routes/console.php`, `.env.example`):**
+- **Integrasi Umami Analytics & Pembersihan Scheduler Backup (`AdminPanelProvider`, `config/services.php`, `routes/console.php`, `.env.example`, `docs/backup-gdrive-rclone-todo.md`):**
   - Menambahkan render hook `panels::head.end` opsional untuk skrip pelacakan Umami (`UMAMI_SCRIPT_URL` & `UMAMI_WEBSITE_ID` via `config('services.umami')`) yang hanya dirender bila dikonfigurasi.
-  - Menghapus `backup:clean` & `backup:run` yang gagal di container (karena tanpa `mysqldump`) dari `routes/console.php` karena pencadangan database harian ditangani di host server oleh `/home/bpsdemak/scripts/daily-backup.sh`.
+  - Menghapus `backup:clean` & `backup:run` yang gagal di container (karena tanpa `mysqldump`) dari `routes/console.php` karena pencadangan database harian ditangani di host server oleh `/home/bpsdemak/scripts/daily-backup.sh` (harian) dan `/home/bpsdemak/scripts/monthly-demakai-backup.sh` (bulanan, simpan 2 terbaru), serta menambahkan dokumentasi rencana integrasi off-site Google Drive (`rclone` + webhook n8n) di `docs/backup-gdrive-rclone-todo.md`.
 
 ### 2026-12-16
 - **Peningkatan Kecepatan, Pelacakan Progres Real-Time, & UI Unduh Ekspor Massal Surat Tugas (`SuratTugasBulkExportService`, `BulkExportTask`, `BulkExportProgressTray`, `BulkExportReadyBannerWidget`):**
