@@ -19,6 +19,7 @@ use Filament\Pages;
 use Filament\Panel;
 use Filament\PanelProvider;
 use Filament\Support\Colors\Color;
+use Filament\Support\Enums\Width;
 use Filament\Widgets;
 use Illuminate\Cookie\Middleware\AddQueuedCookiesToResponse;
 use Illuminate\Cookie\Middleware\EncryptCookies;
@@ -57,15 +58,22 @@ class AdminPanelProvider extends PanelProvider
             ->colors([
                 'primary' => Color::generateV3Palette('#005596'), // BPS Blue
                 'gray' => Color::Slate,
-                'info' => Color::generateV3Palette('#03A9F4'),    // Light Blue
-                'success' => Color::generateV3Palette('#6CBE45'), // BPS Green
-                'warning' => Color::generateV3Palette('#F2911B'), // BPS Orange
-                'danger' => Color::Red,
+                'info' => Color::generateV3Palette('#0284C7'),    // Institutional Sky
+                'success' => Color::generateV3Palette('#2E8B57'), // Accessible BPS Green
+                'warning' => Color::generateV3Palette('#D97706'), // Accessible Amber
+                'danger' => Color::Rose,
             ])
-            ->font('Inter')
+            ->font('Plus Jakarta Sans')
             ->brandName('DINAMIT')
-            ->brandLogoHeight('3rem')
+            ->brandLogo(fn () => view('filament.brand-logo', [
+                'appName' => 'DINAMIT',
+                'subtitle' => 'BPS Kabupaten Demak',
+            ]))
+            ->brandLogoHeight('2.25rem')
             ->favicon(fn () => asset('images/logo_bps.png'))
+            ->sidebarCollapsibleOnDesktop()
+            ->sidebarWidth('16.5rem')
+            ->maxContentWidth(Width::ScreenTwoExtraLarge)
             ->navigationGroups([
                 NavigationGroup::make('Kegiatan & Survei'),
                 NavigationGroup::make('Surat & Laporan'),

@@ -4,3 +4,226 @@
 @source '../../../../app/Livewire/**/*';
 @source '../../../../resources/views/filament/**/*';
 @source '../../../../resources/views/livewire/**/*';
+
+/* ==========================================================================
+   BPS Kabupaten Demak — Institutional Filament v5 Design System
+   Variant: BPS Tri-Color Clean (Portable, zero-plugin, Light + Dark parity)
+   ========================================================================== */
+
+:root {
+    /* Workspace Surfaces */
+    --bps-bg: #f3f5f8;
+    --bps-surface: #ffffff;
+    --bps-surface-subtle: #f8fafc;
+    --bps-border: #e2e8f0;
+    --bps-border-strong: #cbd5e1;
+
+    /* Official BPS Tri-Color Identity */
+    --bps-blue: #005596;
+    --bps-blue-soft: #edf6fc;
+    --bps-green: #6cbe45;
+    --bps-orange: #f2911b;
+
+    /* Sidebar Tokens — BPS Tri-Color Clean (Light) */
+    --bps-sidebar-bg: #ffffff;
+    --bps-sidebar-border: #e2e8f0;
+    --bps-sidebar-text: #1e293b;
+    --bps-sidebar-muted: #64748b;
+    --bps-sidebar-hover: #f1f5f9;
+    --bps-sidebar-active-bg: #edf6fc;
+    --bps-sidebar-active-text: #005596;
+    --bps-sidebar-accent: var(--bps-orange);
+
+    /* Concentric Radii & Subtle Layered Elevation */
+    --bps-radius-card: 0.875rem;   /* 14px */
+    --bps-radius-item: 0.5625rem;  /* 9px */
+    --bps-shadow-card: 0 1px 2px rgba(15, 23, 42, 0.04), 0 4px 12px -4px rgba(15, 23, 42, 0.06);
+}
+
+.dark {
+    --bps-bg: #0b1120;
+    --bps-surface: #111827;
+    --bps-surface-subtle: #162033;
+    --bps-border: #1f2937;
+    --bps-border-strong: #334155;
+
+    --bps-sidebar-bg: #0f172a;
+    --bps-sidebar-border: rgba(148, 163, 184, 0.14);
+    --bps-sidebar-text: #e2e8f0;
+    --bps-sidebar-muted: #94a3b8;
+    --bps-sidebar-hover: rgba(255, 255, 255, 0.06);
+    --bps-sidebar-active-bg: rgba(56, 189, 248, 0.14);
+    --bps-sidebar-active-text: #f8fafc;
+    --bps-sidebar-accent: var(--bps-orange);
+
+    --bps-shadow-card: 0 1px 2px rgba(0, 0, 0, 0.35);
+}
+
+/* 1. Typography & Font Smoothing */
+html {
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+}
+
+.fi-body {
+    background-color: var(--bps-bg);
+}
+
+.fi-header-heading,
+.fi-section-header-heading {
+    text-wrap: balance;
+    letter-spacing: -0.02em;
+}
+
+/* Tabular numerals for aligned counters, dates, and letter numbers */
+.fi-wi-stats-overview-stat-value,
+.fi-ta-cell {
+    font-variant-numeric: tabular-nums;
+}
+
+/* 2. Sidebar Shell with Vertical BPS Tri-Color Identity Rail (4px) */
+.fi-sidebar {
+    background-color: var(--bps-sidebar-bg) !important;
+    background-image: linear-gradient(
+        180deg,
+        var(--bps-blue) 0% 38%,
+        var(--bps-green) 38% 70%,
+        var(--bps-orange) 70% 100%
+    );
+    background-size: 4px 100%;
+    background-repeat: no-repeat;
+    background-position: left top;
+    padding-inline-start: 4px;
+    border-inline-end: 1px solid var(--bps-sidebar-border);
+    box-shadow: none;
+}
+
+.fi-sidebar-header {
+    background-color: transparent !important;
+    border-bottom: 1px solid var(--bps-sidebar-border);
+    box-shadow: none !important;
+}
+
+.bps-brand-name {
+    color: var(--bps-blue);
+}
+
+.dark .bps-brand-name {
+    color: #f8fafc;
+}
+
+.bps-brand-subtitle {
+    color: var(--bps-sidebar-muted);
+}
+
+.fi-sidebar-group-label {
+    color: var(--bps-sidebar-muted) !important;
+    font-size: 0.7rem;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+}
+
+.fi-sidebar-item-btn {
+    border-radius: var(--bps-radius-item);
+    transition-property: background-color, color;
+    transition-duration: 150ms;
+    transition-timing-function: ease-out;
+}
+
+.fi-sidebar-item-label {
+    color: var(--bps-sidebar-text);
+    font-weight: 500;
+}
+
+.fi-sidebar-item-btn .fi-icon {
+    color: var(--bps-sidebar-muted);
+}
+
+.fi-sidebar-item-btn:hover {
+    background-color: var(--bps-sidebar-hover) !important;
+}
+
+.fi-sidebar-item.fi-active > .fi-sidebar-item-btn {
+    background-color: var(--bps-sidebar-active-bg) !important;
+    box-shadow: inset 3px 0 0 var(--bps-sidebar-accent);
+}
+
+.fi-sidebar-item.fi-active > .fi-sidebar-item-btn .fi-sidebar-item-label,
+.fi-sidebar-item.fi-active > .fi-sidebar-item-btn .fi-icon {
+    color: var(--bps-sidebar-active-text) !important;
+    font-weight: 600;
+}
+
+/* Hide brand text cleanly when desktop sidebar is collapsed */
+.fi-sidebar:not(.fi-sidebar-open) .bps-brand-text {
+    display: none;
+}
+
+/* 3. Topbar Clean Elevation */
+.fi-topbar {
+    background-color: color-mix(in srgb, var(--bps-surface) 92%, transparent) !important;
+    backdrop-filter: blur(8px);
+    border-bottom: 1px solid var(--bps-border);
+    box-shadow: none !important;
+}
+
+/* 4. Cards, Sections, Stats Widgets & Tables */
+.fi-section,
+.fi-ta-ctn,
+.fi-wi-stats-overview-stat {
+    background-color: var(--bps-surface);
+    border-radius: var(--bps-radius-card);
+    border: 1px solid var(--bps-border);
+    box-shadow: var(--bps-shadow-card);
+}
+
+.fi-wi-stats-overview-stat {
+    transition-property: border-color, box-shadow;
+    transition-duration: 150ms;
+    transition-timing-function: ease-out;
+}
+
+.fi-wi-stats-overview-stat:hover {
+    border-color: var(--bps-border-strong);
+}
+
+/* Subtle BPS tri-color top accents on Stats Overview cards (Light mode) */
+html:not(.dark) .fi-wi-stats-overview-stat:nth-child(4n + 1) {
+    border-top: 3px solid var(--bps-blue);
+}
+
+html:not(.dark) .fi-wi-stats-overview-stat:nth-child(4n + 2) {
+    border-top: 3px solid var(--bps-orange);
+}
+
+html:not(.dark) .fi-wi-stats-overview-stat:nth-child(4n + 3) {
+    border-top: 3px solid var(--bps-green);
+}
+
+/* Table Header & Row Polish */
+.fi-ta-table thead th {
+    background-color: var(--bps-surface-subtle);
+    font-size: 0.75rem;
+    font-weight: 600;
+    letter-spacing: 0.03em;
+    text-transform: uppercase;
+}
+
+.fi-ta-row {
+    transition-property: background-color;
+    transition-duration: 120ms;
+    transition-timing-function: ease-out;
+}
+
+/* Tactile Buttons (Scoped transitions, no transition: all) */
+.fi-btn {
+    border-radius: var(--bps-radius-item);
+    transition-property: background-color, border-color, color, box-shadow, transform;
+    transition-duration: 150ms;
+    transition-timing-function: ease-out;
+}
+
+.fi-btn:active:not(:disabled) {
+    transform: scale(0.98);
+}
