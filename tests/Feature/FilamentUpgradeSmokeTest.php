@@ -226,7 +226,7 @@ class FilamentUpgradeSmokeTest extends TestCase
 
         Livewire::test(ListSuratTugas::class)
             ->callTableAction('generate_sppd', $suratTugas, data: [
-                'nomor_sppd' => 'B-1192/33210/SE2026/KP.650/2026',
+                'nomor_sppd' => 'B-1192/33210/KP.650/2026',
                 'nomor_urut_sppd' => 1192,
                 'kode_klasifikasi_sppd' => 'KP.650',
                 'tahun_sppd' => 2026,
@@ -242,7 +242,7 @@ class FilamentUpgradeSmokeTest extends TestCase
 
         $this->assertDatabaseHas('sppds', [
             'surat_tugas_id' => $suratTugas->id,
-            'nomor_sppd' => 'B-1192/33210/SE2026/KP.650/2026',
+            'nomor_sppd' => 'B-1192/33210/KP.650/2026',
         ]);
     }
 }

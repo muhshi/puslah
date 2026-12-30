@@ -39,7 +39,7 @@ class ServiceLayerRefactoringTest extends TestCase
     {
         $nomor = SppdService::formatNomorSppd(5, 'KP.650', 2026);
         $this->assertStringContainsString('0005', $nomor);
-        $this->assertStringContainsString('SE2026', $nomor);
+        $this->assertStringNotContainsString('SE2026', $nomor);
         $this->assertStringContainsString('KP.650', $nomor);
         $this->assertStringContainsString('2026', $nomor);
     }
