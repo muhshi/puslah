@@ -49,8 +49,9 @@ class CertificateController extends Controller
     public function preview(Certificate $certificate)
     {
         $user = Auth::user();
-        if (!($user->roles[0]->name === 'super_admin' || $certificate->user_id === $user->id))
+        if (! ($user->hasRole('super_admin') || $certificate->user_id === $user->id)) {
             abort(403);
+        }
 
         $data = $this->buildViewData($certificate);
         return view('certificates.preview', $data);
@@ -59,8 +60,9 @@ class CertificateController extends Controller
     public function download(Certificate $certificate)
     {
         $user = Auth::user();
-        if (!($user->roles[0]->name === 'super_admin' || $certificate->user_id === $user->id))
+        if (! ($user->hasRole('super_admin') || $certificate->user_id === $user->id)) {
             abort(403);
+        }
 
         $data = $this->buildViewData($certificate);
         $pdf = Pdf::loadView('certificates.pdf', $data)

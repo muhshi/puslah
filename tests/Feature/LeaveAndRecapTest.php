@@ -102,6 +102,7 @@ class LeaveAndRecapTest extends TestCase
 
     public function test_attendance_recap_calculates_actual_attendance_numbers()
     {
+        $this->travelTo('2026-10-10 12:00:00');
         $this->actingAs($this->admin);
 
         $survey = Survey::create([
@@ -117,7 +118,7 @@ class LeaveAndRecapTest extends TestCase
         ]);
 
         // Buat 2 record presensi untuk pegawai ini
-        Attendance::create([
+        $att1 = Attendance::create([
             'user_id' => $this->pegawai->id,
             'schedule_latitude' => -6.89,
             'schedule_longitude' => 110.63,
@@ -127,10 +128,10 @@ class LeaveAndRecapTest extends TestCase
             'start_longitude' => 110.63,
             'start_time' => '07:45:00', // Terlambat
             'end_time' => '16:30:00',
-            'created_at' => '2026-10-02 07:45:00',
         ]);
+        $att1->forceFill(['created_at' => '2026-10-02 07:45:00'])->saveQuietly();
 
-        Attendance::create([
+        $att2 = Attendance::create([
             'user_id' => $this->pegawai->id,
             'schedule_latitude' => -6.89,
             'schedule_longitude' => 110.63,
@@ -140,15 +141,15 @@ class LeaveAndRecapTest extends TestCase
             'start_longitude' => 110.63,
             'start_time' => '07:20:00', // Tepat waktu
             'end_time' => '16:00:00',
-            'created_at' => '2026-10-03 07:20:00',
         ]);
+        $att2->forceFill(['created_at' => '2026-10-03 07:20:00'])->saveQuietly();
 
         $test = Livewire::test(AttendanceRecap::class)
             ->set('surveyId', $survey->id);
 
         $record = $test->instance()->getTable()->getRecords()->first();
         $this->assertNotNull($record);
-        $this->assertEquals(1, $record->present_count);
+        $this->assertEquals(2, $record->present_count);
         $this->assertEquals(1, $record->late_count);
 
         $test->assertSuccessful()
@@ -168,7 +169,7 @@ class LeaveAndRecapTest extends TestCase
             'survey_id' => $surveyWithAtt->id,
             'user_id' => $this->pegawai->id,
         ]);
-        Attendance::create([
+        $att3 = Attendance::create([
             'user_id' => $this->pegawai->id,
             'schedule_latitude' => -6.89,
             'schedule_longitude' => 110.63,
@@ -178,8 +179,8 @@ class LeaveAndRecapTest extends TestCase
             'start_longitude' => 110.63,
             'start_time' => '07:30:00',
             'end_time' => '16:00:00',
-            'created_at' => '2026-10-02 07:30:00',
         ]);
+        $att3->forceFill(['created_at' => '2026-10-02 07:30:00'])->saveQuietly();
 
         // Survei 2: tidak ada presensi
         $surveyNoAtt = Survey::create([

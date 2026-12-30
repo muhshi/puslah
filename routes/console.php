@@ -6,7 +6,7 @@ use Illuminate\Support\Facades\Storage;
 
 Artisan::command('inspire', function () {
     $this->comment(Inspiring::quote());
-})->purpose('Display an inspiring quote')->hourly();
+})->purpose('Display an inspiring quote');
 
 Artisan::command('app:clean-old-exports', function () {
     $disk = Storage::disk('public');
