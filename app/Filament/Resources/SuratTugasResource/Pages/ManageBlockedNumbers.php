@@ -421,6 +421,11 @@ class ManageBlockedNumbers extends Page implements HasForms, HasTable
 
                                         $record = $records[$index];
 
+                                        $tanggalYear = Carbon::parse($data['tanggal'])->year;
+                                        if ($tanggalYear !== (int) $record->year) {
+                                            throw new Exception("Tahun tanggal surat ({$tanggalYear}) harus sama dengan tahun nomor terblokir #{$record->nomor_urut} ({$record->year}).");
+                                        }
+
                                         $urut = str_pad($record->nomor_urut, 4, '0', STR_PAD_LEFT);
                                         $nomorSurat = "{$prefix}-{$urut}/{$office}/{$klasifikasi}/{$record->year}";
 

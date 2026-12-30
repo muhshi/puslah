@@ -203,6 +203,11 @@ class SuratTugasResource extends Resource
                             ->default(now())
                             ->live()
                             ->afterStateUpdated(function (Get $get, Set $set, $state, ?SuratTugas $record) {
+                                // Protect approved Surat Tugas from accidental nomor_surat mutation on date change
+                                if ($record && $record->status === 'approved') {
+                                    return;
+                                }
+
                                 // Only auto-assign next sequence on create, or if the year actually changed
                                 if ($state) {
                                     $newYear = Carbon::parse($state)->year;
@@ -259,15 +264,10 @@ class SuratTugasResource extends Resource
                             ->maxLength(255)
                             ->unique(table: 'sppds', column: 'nomor_sppd', ignoreRecord: false, ignorable: fn (?SuratTugas $record) => $record?->sppd)
                             ->default(function () {
-                                $settings = app(SystemSettings::class);
-                                $prefix = $settings->surat_prefix ?? 'B';
-                                $office = $settings->office_code ?? '33210';
                                 $year = now()->year;
                                 $nextUrut = SuratTugas::getNextNomorUrutSppd($year);
-                                $urut = str_pad($nextUrut, 4, '0', STR_PAD_LEFT);
-                                $klasifikasi = 'KP.650';
 
-                                return "{$prefix}-{$urut}/{$office}/SE2026/{$klasifikasi}/{$year}";
+                                return SppdService::formatNomorSppd($nextUrut, 'KP.650', $year);
                             })
                             ->live(onBlur: true)
                             ->afterStateUpdated(function (Get $get, Set $set, $state) {
@@ -423,6 +423,38 @@ class SuratTugasResource extends Resource
                     ->toggleable(isToggledHiddenByDefault: true),
             ])
             ->filters([
+                SelectFilter::make('tahun')
+                    ->label('Tahun')
+                    ->options(function (): array {
+                        $driver = (new SuratTugas)->getConnection()->getDriverName();
+                        $expr = $driver === 'sqlite'
+                            ? "CAST(strftime('%Y', tanggal) AS INTEGER) as year"
+                            : 'YEAR(tanggal) as year';
+
+                        $years = SuratTugas::query()
+                            ->selectRaw($expr)
+                            ->whereNotNull('tanggal')
+                            ->distinct()
+                            ->orderByDesc('year')
+                            ->pluck('year')
+                            ->map(fn ($y) => (int) $y)
+                            ->all();
+
+                        if (! in_array(now()->year, $years, true)) {
+                            array_unshift($years, now()->year);
+                        }
+
+                        return array_combine($years, array_map('strval', $years));
+                    })
+                    ->default((string) now()->year)
+                    ->placeholder('Semua Tahun')
+                    ->query(function (Builder $query, array $data): Builder {
+                        if (blank($data['value'] ?? null)) {
+                            return $query;
+                        }
+
+                        return $query->forYear((int) $data['value']);
+                    }),
                 SelectFilter::make('survey_id')
                     ->label('Filter Kegiatan / Pelatihan')
                     ->relationship('survey', 'name')
@@ -487,15 +519,10 @@ class SuratTugasResource extends Resource
                             ->maxLength(255)
                             ->unique(table: 'sppds', column: 'nomor_sppd', ignoreRecord: false)
                             ->default(function (SuratTugas $record) {
-                                $settings = app(SystemSettings::class);
-                                $prefix = $settings->surat_prefix ?? 'B';
-                                $office = $settings->office_code ?? '33210';
                                 $year = Carbon::parse($record->tanggal)->year;
                                 $nextUrut = SuratTugas::getNextNomorUrutSppd($year);
-                                $urut = str_pad($nextUrut, 4, '0', STR_PAD_LEFT);
-                                $klasifikasi = 'KP.650';
 
-                                return "{$prefix}-{$urut}/{$office}/SE2026/{$klasifikasi}/{$year}";
+                                return SppdService::formatNomorSppd($nextUrut, 'KP.650', $year);
                             })
                             ->live(onBlur: true)
                             ->afterStateUpdated(function (Get $get, Set $set, $state) {
@@ -515,13 +542,9 @@ class SuratTugasResource extends Resource
                                 if (blank($state)) {
                                     return;
                                 }
-                                $settings = app(SystemSettings::class);
-                                $prefix = $settings->surat_prefix ?? 'B';
-                                $office = $settings->office_code ?? '33210';
-                                $urut = str_pad($state, 4, '0', STR_PAD_LEFT);
                                 $klasifikasi = $get('kode_klasifikasi_sppd') ?? 'KP.650';
-                                $year = $get('tahun_sppd') ?? now()->year;
-                                $set('nomor_sppd', "{$prefix}-{$urut}/{$office}/SE2026/{$klasifikasi}/{$year}");
+                                $year = (int) ($get('tahun_sppd') ?? now()->year);
+                                $set('nomor_sppd', SppdService::formatNomorSppd($state, $klasifikasi, $year));
                             }),
                         Hidden::make('kode_klasifikasi_sppd')->default('KP.650'),
                         Hidden::make('tahun_sppd')->default(fn (SuratTugas $record) => Carbon::parse($record->tanggal)->year),
@@ -677,16 +700,8 @@ class SuratTugasResource extends Resource
                             TextInput::make('format_nomor_sppd')
                                 ->label('Format Nomor SPPD')
                                 ->required()
-                                ->default(function () {
-                                    $settings = app(SystemSettings::class);
-                                    $prefix = $settings->surat_prefix ?? 'B';
-                                    $office = $settings->office_code ?? '33210';
-                                    $klasifikasi = 'KP.650';
-                                    $year = now()->year;
-
-                                    return "{$prefix}-{urut}/{$office}/SE2026/{$klasifikasi}/{$year}";
-                                })
-                                ->helperText('Gunakan {urut} di mana nomor urut akan disisipkan (contoh: B-{urut}/33210/SE2026/KP.650/2026)'),
+                                ->default(fn () => SppdService::formatNomorSppdTemplate('KP.650', now()->year))
+                                ->helperText(fn () => 'Gunakan {urut} di mana nomor urut akan disisipkan (contoh: '.SppdService::formatNomorSppdTemplate('KP.650', now()->year).')'),
                             Select::make('tingkat_perjalanan_dinas')
                                 ->label('Tingkat Perjalanan Dinas')
                                 ->options([
@@ -736,7 +751,7 @@ class SuratTugasResource extends Resource
                         ->label('Update Pejabat Terpilih')
                         ->icon('heroicon-o-arrow-path')
                         ->color('warning')
-                        ->visible(fn () => auth()->user()->hasAnyRole(['super_admin', 'kepala', 'kasubag']))
+                        ->visible(fn () => auth()->user()->hasAnyRole(['super_admin', 'Kepala', 'Kasubag']))
                         ->requiresConfirmation()
                         ->action(function (Collection $records) {
                             $settings = app(SystemSettings::class);
@@ -803,7 +818,7 @@ class SuratTugasResource extends Resource
                     DeleteBulkAction::make(),
                 ]),
             ])
-            ->defaultSort('nomor_urut', 'desc');
+            ->defaultSort(fn (Builder $query, string $direction): Builder => $query->orderByYearAndNumber($direction), 'desc');
     }
 
     public static function getEloquentQuery(): Builder

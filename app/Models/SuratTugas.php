@@ -213,11 +213,31 @@ class SuratTugas extends Model
     }
 
     /**
+     * Scope records to a specific calendar year using an index-friendly date range.
+     */
+    public function scopeForYear(\Illuminate\Database\Eloquent\Builder $query, int $year): \Illuminate\Database\Eloquent\Builder
+    {
+        return $query->whereBetween('tanggal', ["{$year}-01-01", "{$year}-12-31"]);
+    }
+
+    /**
+     * Order Surat Tugas chronologically by year and then sequence number.
+     */
+    public function scopeOrderByYearAndNumber(\Illuminate\Database\Eloquent\Builder $query, string $direction = 'desc'): \Illuminate\Database\Eloquent\Builder
+    {
+        $dir = strtolower($direction) === 'asc' ? 'asc' : 'desc';
+        $driver = $query->getConnection()->getDriverName();
+        $yearExpr = $driver === 'sqlite' ? "CAST(strftime('%Y', tanggal) AS INTEGER)" : 'YEAR(tanggal)';
+
+        return $query->orderByRaw("{$yearExpr} {$dir}")->orderBy('nomor_urut', $dir);
+    }
+
+    /**
      * Get skipped/unused nomor_urut for a given year (excludes blocked numbers)
      */
     public static function getSkippedNumbers(int $year): array
     {
-        $usedNumbers = self::whereYear('tanggal', $year)
+        $usedNumbers = self::forYear($year)
             ->pluck('nomor_urut')
             ->filter()
             ->sort()
@@ -274,7 +294,7 @@ class SuratTugas extends Model
      */
     public static function getNextNomorUrut(int $year): int
     {
-        $maxUsed = self::whereYear('tanggal', $year)->max('nomor_urut') ?? 0;
+        $maxUsed = self::forYear($year)->max('nomor_urut') ?? 0;
         $maxBlocked = BlockedSuratTugasNumber::where('year', $year)->max('nomor_urut') ?? 0;
         $next = max($maxUsed, $maxBlocked) + 1;
 
@@ -288,10 +308,10 @@ class SuratTugas extends Model
     public static function getNextNomorUrutSppd(int $year): int
     {
         // Query directly via Sppd model or joined, but it's cleaner to query Sppd table
-        $maxUsed = Sppd::whereHas('suratTugas', function($q) use ($year) {
-            $q->whereYear('tanggal', $year);
+        $maxUsed = Sppd::whereHas('suratTugas', function ($q) use ($year) {
+            $q->forYear($year);
         })->max('nomor_urut_sppd') ?? 0;
-        
+
         return $maxUsed + 1;
     }
 
@@ -301,7 +321,7 @@ class SuratTugas extends Model
      */
     public static function getOccupiedNumbers(int $year): array
     {
-        $usedNumbers = self::whereYear('tanggal', $year)
+        $usedNumbers = self::forYear($year)
             ->pluck('nomor_urut')
             ->toArray();
 
@@ -321,7 +341,7 @@ class SuratTugas extends Model
     {
         // Get all existing (nomor_urut, month) pairs for the year
         // We select tanggal to know the month
-        $existing = self::whereYear('tanggal', $year)
+        $existing = self::forYear($year)
             ->select('nomor_urut', 'tanggal')
             ->orderBy('nomor_urut')
             ->get();

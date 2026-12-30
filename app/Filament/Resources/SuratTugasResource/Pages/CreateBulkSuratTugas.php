@@ -325,7 +325,7 @@ class CreateBulkSuratTugas extends Page implements HasForms
                                         // Check if starting number already exists
                                         $tanggal = $get('tanggal');
                                         $year = $tanggal ? Carbon::parse($tanggal)->year : now()->year;
-                                        $exists = SuratTugas::whereYear('tanggal', $year)
+                                        $exists = SuratTugas::forYear($year)
                                             ->where('nomor_urut', $start)
                                             ->exists();
 
@@ -582,9 +582,6 @@ class CreateBulkSuratTugas extends Page implements HasForms
         // Use custom starting number from user input
         $currentUrut = (int) $data['nomor_urut_mulai'] - 1;
 
-        // Get all existing and blocked nomor_urut for this year to skip over them
-        $usedNumbers = SuratTugas::getOccupiedNumbers($year);
-
         $sumberJabatan = $data['sumber_jabatan'] ?? 'database';
         $jabatanManual = $data['jabatan'] ?? '-';
         $jabatanLampiran = filled($data['jabatan_lampiran'] ?? null)
@@ -597,7 +594,12 @@ class CreateBulkSuratTugas extends Page implements HasForms
             : collect();
 
         try {
-            DB::transaction(function () use ($userIds, $data, $settings, $klasifikasi, $year, &$currentUrut, $usedNumbers, $sumberJabatan, $jabatanManual, $jabatanLampiran, $profiles, $users, $terlampirUserIds, $lampiranUserIds, $abaikanValidasi) {
+            DB::transaction(function () use ($userIds, $data, $settings, $klasifikasi, $year, &$currentUrut, $sumberJabatan, $jabatanManual, $jabatanLampiran, $profiles, $users, $terlampirUserIds, $lampiranUserIds, $abaikanValidasi) {
+                $usedNumbers = array_flip(array_unique(array_merge(
+                    SuratTugas::forYear($year)->lockForUpdate()->pluck('nomor_urut')->filter()->all(),
+                    \App\Models\BlockedSuratTugasNumber::where('year', $year)->lockForUpdate()->pluck('nomor_urut')->all()
+                )));
+
                 if (! $abaikanValidasi && ! empty($terlampirUserIds)) {
                     if ($conflict = SuratTugas::getFirstLampiranOverlap($lampiranUserIds, $data['survey_id'] ?? null, $data['waktu_mulai'] ?? null, $data['waktu_selesai'] ?? null)) {
                         $overlapMsg = SuratTugas::formatOverlapMessage($conflict['user']->name, $conflict['overlap']);
@@ -618,6 +620,7 @@ class CreateBulkSuratTugas extends Page implements HasForms
                     while (isset($usedNumbers[$currentUrut])) {
                         $currentUrut++;
                     }
+                    $usedNumbers[$currentUrut] = true;
 
                     $nomorSurat = SuratTugasNumberingService::formatNomorSurat($currentUrut, $klasifikasi, $year);
 

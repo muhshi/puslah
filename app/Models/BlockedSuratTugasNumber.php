@@ -82,7 +82,7 @@ class BlockedSuratTugasNumber extends Model
         for ($i = $from; $i <= $to; $i++) {
             // Skip if already blocked or already used by a surat tugas
             $alreadyBlocked = self::where('nomor_urut', $i)->where('year', $year)->exists();
-            $alreadyUsed = SuratTugas::whereYear('tanggal', $year)->where('nomor_urut', $i)->exists();
+            $alreadyUsed = SuratTugas::forYear($year)->where('nomor_urut', $i)->exists();
 
             if (!$alreadyBlocked && !$alreadyUsed) {
                 self::create([

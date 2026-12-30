@@ -116,7 +116,7 @@ class SuratTugasFormFactory
             DatePicker::make('tanggal')
                 ->label('Tanggal Surat')
                 ->required()
-                ->default(now()),
+                ->default(fn () => ($record && $record->year !== now()->year) ? Carbon::create($record->year, 12, 31) : now()),
 
             Group::make([
                 Toggle::make('abaikan_validasi')
@@ -383,6 +383,11 @@ class SuratTugasFormFactory
         $lampiranIds = $data['lampiran_user_ids'] ?? [];
 
         return DB::transaction(function () use ($record, $data, $settings, $klasifikasi, $abaikanValidasi, $lampiranIds) {
+            $tanggalYear = Carbon::parse($data['tanggal'])->year;
+            if ($tanggalYear !== (int) $record->year) {
+                throw new Exception("Tahun tanggal surat ({$tanggalYear}) harus sama dengan tahun nomor terblokir ({$record->year}).");
+            }
+
             if (! $abaikanValidasi) {
                 if (SuratTugas::isTerlampirUserId($data['user_id'])) {
                     $lampiranOverlap = SuratTugas::getFirstLampiranOverlap(

@@ -35,7 +35,7 @@ class Sppd extends Model
     public static function getSkippedNumbers(int $year): array
     {
         $usedNumbers = self::whereHas('suratTugas', function ($q) use ($year) {
-            $q->whereYear('tanggal', $year);
+            $q->forYear($year);
         })
             ->pluck('nomor_urut_sppd')
             ->filter()
@@ -62,7 +62,7 @@ class Sppd extends Model
     {
         $existing = self::query()
             ->join('surat_tugas', 'sppds.surat_tugas_id', '=', 'surat_tugas.id')
-            ->whereYear('surat_tugas.tanggal', $year)
+            ->whereBetween('surat_tugas.tanggal', ["{$year}-01-01", "{$year}-12-31"])
             ->whereNotNull('sppds.nomor_urut_sppd')
             ->select('sppds.nomor_urut_sppd', 'surat_tugas.tanggal')
             ->orderBy('sppds.nomor_urut_sppd')

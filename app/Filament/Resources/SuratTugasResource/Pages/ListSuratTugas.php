@@ -37,11 +37,11 @@ class ListSuratTugas extends ListRecords
             'all' => Tab::make('Semua'),
             'pending' => Tab::make('Pending')
                 ->modifyQueryUsing(fn (Builder $query) => $query->where('status', 'pending'))
-                ->badge(fn () => SuratTugas::where('status', 'pending')->count())
+                ->badge(fn () => SuratTugasResource::getEloquentQuery()->where('status', 'pending')->count())
                 ->badgeColor('warning'),
             'approved' => Tab::make('Approved')
                 ->modifyQueryUsing(fn (Builder $query) => $query->where('status', 'approved'))
-                ->badge(fn () => SuratTugas::where('status', 'approved')->count())
+                ->badge(fn () => SuratTugasResource::getEloquentQuery()->where('status', 'approved')->count())
                 ->badgeColor('success'),
         ];
     }
