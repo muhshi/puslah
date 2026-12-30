@@ -218,7 +218,11 @@ class SuratTugasPdfTest extends TestCase
         ]);
         $suratTugas->syncLampiranUsers([$member->id]);
 
-        $response = $this->get(route('surat-tugas.preview', ['id' => $suratTugas->id]));
+        $admin = User::factory()->create();
+        Role::firstOrCreate(['name' => 'super_admin', 'guard_name' => 'web']);
+        $admin->assignRole('super_admin');
+
+        $response = $this->actingAs($admin)->get(route('surat-tugas.preview', ['id' => $suratTugas->id]));
 
         $response->assertOk();
         $response->assertSee('Lampiran Surat Tugas');

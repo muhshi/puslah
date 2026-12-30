@@ -70,24 +70,32 @@ Route::get('/surat-tugas/verify/{hash}/pdf', function ($hash) {
     return $pdf->stream('Surat_Tugas_' . str_replace(['/', '\\'], '_', $surat->nomor_surat) . '.pdf');
 })->name('surat-tugas.verify.pdf');
 
-// Preview route for layout testing (development only)
+// Preview route for authorized users only
 Route::get('/surat-tugas/preview/{id?}', function ($id = null) {
+    $user = Auth::user();
+    $isPrivileged = $user?->hasAnyRole(['super_admin', 'Kasubag', 'Kepala', 'Operator', 'Ketua Tim', 'viewer']) ?? false;
+
     $query = \App\Models\SuratTugas::with(['user.profile', 'survey', 'lampiranUsers.profile', 'lampiranUsers.roles']);
 
     if ($id) {
         $surat = $query->findOrFail($id);
     } else {
-        // Use the latest surat tugas if no ID specified
+        abort_unless($isPrivileged, 403);
         $surat = $query->latest()->first();
-        if (!$surat) {
+        if (! $surat) {
             return 'No Surat Tugas found. Create one first.';
         }
     }
 
+    $isOwner = (int) $surat->user_id === (int) $user?->id
+        || $surat->lampiranUsers->contains('id', $user?->id);
+
+    abort_unless($isPrivileged || $isOwner, 403);
+
     $viewData = app(\App\Services\SuratTugasPdfService::class)->buildViewData($surat, true);
 
     return view('surat-tugas.pdf_table_layout', $viewData);
-})->name('surat-tugas.preview');
+})->middleware(['auth'])->name('surat-tugas.preview');
 
 Route::get('/templates/download/employee', function () {
     return \Maatwebsite\Excel\Facades\Excel::download(new \App\Exports\EmployeeTemplateExport, 'employee_import_template.xlsx');
