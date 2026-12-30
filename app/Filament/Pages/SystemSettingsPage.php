@@ -33,13 +33,15 @@ class SystemSettingsPage extends Page implements HasForms
 
     protected static string|\BackedEnum|null $navigationIcon = 'heroicon-o-cog-6-tooth';
 
-    protected static string|\UnitEnum|null $navigationGroup = 'Pengaturan';
+    protected static string|\UnitEnum|null $navigationGroup = 'Pengaturan & Akses';
+
+    protected static ?string $navigationLabel = 'Pengaturan Sistem';
 
     protected static ?string $title = 'Pengaturan Sistem';
 
     protected string $view = 'filament.pages.system-settings-page';
 
-    protected static ?int $navigationSort = 70;
+    protected static ?int $navigationSort = 8;
 
     public ?array $data = [];
 

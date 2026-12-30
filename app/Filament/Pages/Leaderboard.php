@@ -32,13 +32,13 @@ class Leaderboard extends Page implements HasForms
 
     protected string $view = 'filament.pages.leaderboard';
 
-    protected static string | \UnitEnum | null $navigationGroup = null;
+    protected static string | \UnitEnum | null $navigationGroup = 'Pengaturan & Akses';
 
-    protected static ?string $navigationLabel = 'Leaderboard';
+    protected static ?string $navigationLabel = 'Leaderboard (Prototype)';
 
     protected static ?string $title = 'Leaderboard Tugas';
 
-    protected static ?int $navigationSort = 2;
+    protected static ?int $navigationSort = 7;
 
     public Collection $pegawaiData;
     public Collection $mitraData;

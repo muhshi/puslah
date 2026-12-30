@@ -30,8 +30,9 @@ class CertificateTemplateResource extends Resource
 {
     protected static ?string $model = CertificateTemplate::class;
     protected static string | \BackedEnum | null $navigationIcon = 'heroicon-o-photo';
-    protected static string | \UnitEnum | null $navigationGroup = 'Pengaturan';
+    protected static string | \UnitEnum | null $navigationGroup = 'Pengaturan & Akses';
     protected static ?string $navigationLabel = 'Template Sertifikat';
+    protected static ?int $navigationSort = 5;
 
     public static function form(Schema $schema): Schema
     {

@@ -33,11 +33,13 @@ class UserProfileResource extends Resource
 {
     protected static ?string $model = UserProfile::class;
 
-    protected static string|\BackedEnum|null $navigationIcon = 'heroicon-o-users';
+    protected static string|\BackedEnum|null $navigationIcon = 'heroicon-o-identification';
 
-    protected static string|\UnitEnum|null $navigationGroup = 'Pengaturan Akun';
+    protected static string|\UnitEnum|null $navigationGroup = 'Pengaturan & Akses';
 
     protected static ?string $navigationLabel = 'Profil Pengguna';
+
+    protected static ?int $navigationSort = 1;
 
     public static function getSipetraUserEditUrl(?UserProfile $record): string
     {

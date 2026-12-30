@@ -67,8 +67,8 @@ class DailyActivityResource extends Resource
 {
     protected static ?string $model = DailyActivity::class;
 
-    protected static string | \BackedEnum | null $navigationIcon = 'heroicon-o-clipboard-document-check';
-    protected static string | \UnitEnum | null $navigationGroup = 'Manajemen Dokumen';
+    protected static string | \BackedEnum | null $navigationIcon = 'heroicon-o-check-badge';
+    protected static string | \UnitEnum | null $navigationGroup = 'Surat & Laporan';
     protected static ?string $navigationLabel = 'Bukti Dukung Harian';
     protected static ?string $pluralModelLabel = 'Bukti Dukung Harian';
     protected static ?string $modelLabel = 'Kegiatan Harian';

@@ -46,9 +46,10 @@ class SurveyUserResource extends Resource
 {
     protected static ?string $model = SurveyUser::class;
 
-    protected static string | \BackedEnum | null $navigationIcon = 'heroicon-m-user-group';
-    protected static string | \UnitEnum | null $navigationGroup = 'Manajemen Kegiatan';
+    protected static string | \BackedEnum | null $navigationIcon = 'heroicon-o-user-plus';
+    protected static string | \UnitEnum | null $navigationGroup = 'Kegiatan & Survei';
     protected static ?string $navigationLabel = 'Peserta Kegiatan';
+    protected static ?int $navigationSort = 2;
     protected static ?string $modelLabel = 'Peserta Kegiatan';
     protected static ?string $pluralModelLabel = 'Peserta Kegiatan';
 

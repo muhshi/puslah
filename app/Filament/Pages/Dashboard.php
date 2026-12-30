@@ -14,6 +14,8 @@ use Livewire\Attributes\Url;
 class Dashboard extends BaseDashboard
 {
     protected static string | \BackedEnum | null $navigationIcon = 'heroicon-o-home';
+    protected static string | \UnitEnum | null $navigationGroup = null;
+    protected static ?int $navigationSort = 1;
 
     protected string $view = 'filament.pages.dashboard';
     #[Url] public ?string $dateFrom = null;

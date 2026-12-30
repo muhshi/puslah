@@ -38,10 +38,11 @@ class LeaveResource extends Resource
 {
     protected static ?string $model = Leave::class;
 
-    protected static string | \BackedEnum | null $navigationIcon = 'heroicon-o-document-check';
+    protected static string | \BackedEnum | null $navigationIcon = 'heroicon-o-calendar-days';
 
-    protected static string | \UnitEnum | null $navigationGroup = 'Manajemen Presensi';
+    protected static string | \UnitEnum | null $navigationGroup = 'Presensi & Izin';
     protected static ?string $navigationLabel = 'Izin';
+    protected static ?int $navigationSort = 3;
     protected static ?string $modelLabel = 'Izin';
     protected static ?string $pluralModelLabel = 'Data Izin';
 

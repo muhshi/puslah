@@ -14,6 +14,7 @@ use Filament\Http\Middleware\DisableBladeIconComponents;
 use Filament\Http\Middleware\DispatchServingFilamentEvent;
 use Saade\FilamentFullCalendar\FilamentFullCalendarPlugin;
 use Filament\Navigation\MenuItem;
+use Filament\Navigation\NavigationGroup;
 use Filament\Pages;
 use Filament\Panel;
 use Filament\PanelProvider;
@@ -65,6 +66,13 @@ class AdminPanelProvider extends PanelProvider
             ->brandName('DINAMIT')
             ->brandLogoHeight('3rem')
             ->favicon(fn () => asset('images/logo_bps.png'))
+            ->navigationGroups([
+                NavigationGroup::make('Kegiatan & Survei'),
+                NavigationGroup::make('Surat & Laporan'),
+                NavigationGroup::make('Presensi & Izin'),
+                NavigationGroup::make('Pengaturan & Akses')
+                    ->collapsed(),
+            ])
             ->discoverResources(in: app_path('Filament/Resources'), for: 'App\\Filament\\Resources')
             ->discoverPages(in: app_path('Filament/Pages'), for: 'App\\Filament\\Pages')
             ->pages([
@@ -96,6 +104,10 @@ class AdminPanelProvider extends PanelProvider
             ->renderHook('panels::body.end', fn () => view('filament.bulk-export-tray-hook'))
             ->plugins([
                 FilamentShieldPlugin::make()
+                    ->navigationGroup('Pengaturan & Akses')
+                    ->navigationLabel('Hak Akses (Roles)')
+                    ->navigationIcon('heroicon-o-shield-check')
+                    ->navigationSort(3)
                     ->gridColumns([
                         'default' => 1,
                         'sm' => 2,

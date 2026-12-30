@@ -35,11 +35,13 @@ class SurveyResource extends Resource
 {
     protected static ?string $model = Survey::class;
 
-    protected static string|\BackedEnum|null $navigationIcon = 'heroicon-m-clipboard-document-check';
+    protected static string|\BackedEnum|null $navigationIcon = 'heroicon-o-clipboard-document-list';
 
-    protected static string|\UnitEnum|null $navigationGroup = 'Manajemen Kegiatan';
+    protected static string|\UnitEnum|null $navigationGroup = 'Kegiatan & Survei';
 
     protected static ?string $navigationLabel = 'Kegiatan';
+
+    protected static ?int $navigationSort = 1;
 
     protected static ?string $modelLabel = 'Kegiatan';
 

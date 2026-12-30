@@ -35,9 +35,10 @@ class LaporanLemburResource extends Resource
 {
     protected static ?string $model = LaporanLembur::class;
 
-    protected static string | \UnitEnum | null $navigationGroup = 'Manajemen Dokumen';
+    protected static string | \UnitEnum | null $navigationGroup = 'Surat & Laporan';
     protected static ?string $navigationLabel = 'Laporan Lembur';
     protected static string | \BackedEnum | null $navigationIcon = 'heroicon-o-clock';
+    protected static ?int $navigationSort = 4;
 
     public static function form(Schema $schema): Schema
     {

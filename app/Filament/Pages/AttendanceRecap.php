@@ -38,11 +38,11 @@ class AttendanceRecap extends Page implements HasTable, HasForms
     use InteractsWithForms;
     use HasPageShield;
 
-    protected static string | \BackedEnum | null $navigationIcon = 'heroicon-c-clipboard-document-list';
-    protected static string | \UnitEnum | null $navigationGroup = 'Manajemen Presensi';
+    protected static string | \BackedEnum | null $navigationIcon = 'heroicon-o-chart-bar-square';
+    protected static string | \UnitEnum | null $navigationGroup = 'Presensi & Izin';
     protected static ?string $navigationLabel = 'Rekap Presensi';
     protected string $view = 'filament.pages.attendance-recap';
-    protected static ?int $navigationSort = 10;
+    protected static ?int $navigationSort = 2;
 
     public ?int $surveyId = null;
     public ?array $data = [];

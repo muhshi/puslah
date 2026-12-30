@@ -12,9 +12,11 @@ class MySurveys extends Page
 {
     use WithPagination;
 
-    protected static string | \BackedEnum | null $navigationIcon = 'heroicon-o-clipboard-document-check';
-    protected static string | \UnitEnum | null $navigationGroup = 'Pengaturan Akun';
+    protected static string | \BackedEnum | null $navigationIcon = 'heroicon-o-briefcase';
+    protected static string | \UnitEnum | null $navigationGroup = null;
+    protected static ?string $navigationLabel = 'Survei Saya';
     protected static ?string $title = 'Survei Saya';
+    protected static ?int $navigationSort = 2;
     protected string $view = 'filament.pages.my-surveys';
 
     public string $search = '';

@@ -40,9 +40,10 @@ class AttendanceRuleResource extends Resource
 {
     protected static ?string $model = AttendanceRule::class;
 
-    protected static string | \BackedEnum | null $navigationIcon = 'heroicon-o-cog-6-tooth';
-    protected static string | \UnitEnum | null $navigationGroup = 'Manajemen Presensi';
+    protected static string | \BackedEnum | null $navigationIcon = 'heroicon-o-adjustments-horizontal';
+    protected static string | \UnitEnum | null $navigationGroup = 'Pengaturan & Akses';
     protected static ?string $navigationLabel = 'Aturan Presensi';
+    protected static ?int $navigationSort = 4;
 
     public static function form(Schema $schema): Schema
     {

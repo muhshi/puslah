@@ -46,9 +46,11 @@ class PelatihanResource extends Resource
 
     protected static string|\BackedEnum|null $navigationIcon = 'heroicon-o-academic-cap';
 
-    protected static string|\UnitEnum|null $navigationGroup = 'Manajemen Kegiatan';
+    protected static string|\UnitEnum|null $navigationGroup = 'Kegiatan & Survei';
 
     protected static ?string $navigationLabel = 'Pelatihan';
+
+    protected static ?int $navigationSort = 3;
 
     protected static ?string $modelLabel = 'Pelatihan';
 
