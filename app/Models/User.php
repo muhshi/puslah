@@ -13,18 +13,21 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Illuminate\Support\Facades\Storage;
-// use Laravel\Passport\HasApiTokens;
-use Spatie\Permission\Traits\HasRoles;
-use Spatie\Activitylog\Traits\LogsActivity;
+use Laravel\Sanctum\HasApiTokens;
 use Spatie\Activitylog\LogOptions;
+use Spatie\Activitylog\Traits\LogsActivity;
+use Spatie\Permission\Traits\HasRoles;
 
 class User extends Authenticatable implements FilamentUser, HasAvatar
 {
-    use HasFactory, Notifiable, HasRoles, LogsActivity; // HasApiTokens,
+    use HasApiTokens, HasFactory, Notifiable, HasRoles, LogsActivity;
 
     public function getActivitylogOptions(): LogOptions
     {
-        return LogOptions::defaults()->logUnguarded();
+        return LogOptions::defaults()
+            ->logOnly(['name', 'email', 'sipetra_id', 'telegram_chat_id'])
+            ->logOnlyDirty()
+            ->dontSubmitEmptyLogs();
     }
 
     /**
@@ -51,6 +54,9 @@ class User extends Authenticatable implements FilamentUser, HasAvatar
     protected $hidden = [
         'password',
         'remember_token',
+        'sipetra_token',
+        'sipetra_refresh_token',
+        'telegram_auth_token',
     ];
 
     /**
