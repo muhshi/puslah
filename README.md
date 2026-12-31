@@ -54,6 +54,11 @@ composer dev
 
 ## Changelog
 
+### 2026-12-31
+- **Modal Detail Perbandingan Irisan Jadwal Surat Tugas (`SuratTugas`, `SuratTugasResource`, `overlap-detail-modal.blade.php`):**
+  - Menambahkan helper `SuratTugas::getDurationDays()` dan `SuratTugas::getOverlapDetails()` untuk menghitung seluruh Surat Tugas lain yang sedang beririsan (baik penugasan langsung maupun anggota lampiran) lengkap dengan rentang tanggal irisan eksak (`overlap_periode`, `overlap_days`) dan penanda durasi periode panjang (`>= 30` hari).
+  - Menjadikan kolom `status` pada tabel Surat Tugas dapat diklik khusus pada baris yang memiliki catatan `overlap_reason` (`⚠️ Beririsan (klik detail)`) untuk membuka modal **Detail Irisan Jadwal Surat Tugas** berisi perbandingan ST ini vs seluruh ST lawan yang beririsan (tautan ke ST terkait, rentang masing-masing, tanggal saling beririsan, daftar petugas lampiran yang bentrok, serta alasan tumpang tindih tersimpan).
+
 ### 2026-12-30
 - **Penguatan Keamanan P0 (`FileDownloadController`, `routes/web.php`, `routes/api.php`, `User`, `composer.lock`):**
   - **Patch LFI / Path Traversal & IDOR (`FileDownloadController`):** Membatasi `downloadStorageFile()` hanya pada disk `public` dan direktori ter-whitelist (`laporan-foto/`, `lembur_photos/`) dengan iterasi `rawurldecode` dan verifikasi `realpath()` terhadap root storage; menambahkan pengecekan role & kepemilikan pada `downloadLpdPhotosZip()` dan `downloadLemburPhotosZip()`.

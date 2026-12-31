@@ -416,8 +416,25 @@ class SuratTugasResource extends Resource
                         'rejected' => 'danger',
                         default => 'warning',
                     })
-                    ->description(fn (SuratTugas $record): ?string => filled($record->overlap_reason) ? '⚠️ Beririsan' : null)
-                    ->tooltip(fn (SuratTugas $record): ?string => filled($record->overlap_reason) ? "Catatan Beririsan: {$record->overlap_reason}" : null)
+                    ->description(fn (SuratTugas $record): ?string => filled($record->overlap_reason) ? '⚠️ Beririsan (klik detail)' : null)
+                    ->tooltip(fn (SuratTugas $record): ?string => filled($record->overlap_reason) ? 'Klik untuk melihat detail perbandingan survei & rentang tanggal beririsan' : null)
+                    ->disabledClick(fn (SuratTugas $record): bool => blank($record->overlap_reason))
+                    ->action(
+                        Action::make('viewOverlapDetail')
+                            ->modalHeading('Detail Irisan Jadwal Surat Tugas')
+                            ->modalDescription('Perbandingan kegiatan dan rentang tanggal pelaksanaan yang saling beririsan.')
+                            ->modalWidth('2xl')
+                            ->modalSubmitAction(false)
+                            ->modalCancelActionLabel('Tutup')
+                            ->modalContent(fn (SuratTugas $record) => view(
+                                'filament.resources.surat-tugas-resource.overlap-detail-modal',
+                                [
+                                    'record' => $record->loadMissing(['survey', 'user', 'lampiranUsers']),
+                                    'overlaps' => $record->getOverlapDetails(),
+                                ]
+                            ))
+                            ->disabled(fn (?SuratTugas $record): bool => $record ? blank($record->overlap_reason) : false)
+                    )
                     ->sortable(),
                 TextColumn::make('created_at')
                     ->dateTime()

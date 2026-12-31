@@ -568,6 +568,106 @@ class SuratTugas extends Model
         return self::isDurationLong($this->waktu_mulai, $this->waktu_selesai);
     }
 
+    public function getDurationDays(): int
+    {
+        if (! $this->waktu_mulai || ! $this->waktu_selesai) {
+            return 0;
+        }
+
+        $start = Carbon::parse($this->waktu_mulai)->startOfDay();
+        $end = Carbon::parse($this->waktu_selesai)->startOfDay();
+
+        return (int) $start->diffInDays($end, true) + 1;
+    }
+
+    /**
+     * Collect all currently overlapping Surat Tugas for this record with exact intersection date ranges.
+     *
+     * @return array<int, array{
+     *     surat_tugas: self,
+     *     nomor_surat: string,
+     *     survey_name: string,
+     *     status: string,
+     *     periode: string,
+     *     duration_days: int,
+     *     overlap_periode: string,
+     *     overlap_days: int,
+     *     is_long_duration: bool,
+     *     clashing_users: array<int, string>
+     * }>
+     */
+    public function getOverlapDetails(): array
+    {
+        if (! $this->waktu_mulai || ! $this->waktu_selesai) {
+            return [];
+        }
+
+        $this->loadMissing(['user', 'lampiranUsers']);
+
+        $targetUsers = collect();
+        if (self::isTerlampirUser($this->user)) {
+            $targetUsers = $this->lampiranUsers
+                ->reject(fn (User $u): bool => self::isTerlampirUser($u))
+                ->mapWithKeys(fn (User $u): array => [(int) $u->id => (string) $u->name]);
+        } elseif ($this->user_id && $this->user) {
+            $targetUsers = collect([(int) $this->user_id => (string) $this->user->name]);
+        }
+
+        if ($targetUsers->isEmpty()) {
+            return [];
+        }
+
+        $targetIds = $targetUsers->keys()->all();
+
+        $query = self::with([
+            'survey',
+            'user:id,name',
+            'lampiranUsers' => fn ($lq) => $lq->select('users.id', 'users.name'),
+        ])->where(function ($q) use ($targetIds) {
+            $q->whereIn('user_id', $targetIds)
+                ->orWhereHas('lampiranUsers', fn ($lq) => $lq->whereIn('users.id', $targetIds));
+        });
+
+        $candidates = self::applyOverlapRangeFilter($query, $this->waktu_mulai, $this->waktu_selesai, $this->id)
+            ->orderBy('waktu_mulai')
+            ->get();
+
+        $myStart = Carbon::parse($this->waktu_mulai)->startOfDay();
+        $myEnd = Carbon::parse($this->waktu_selesai)->startOfDay();
+
+        return $candidates->map(function (self $other) use ($myStart, $myEnd, $targetUsers): array {
+            $otherStart = Carbon::parse($other->waktu_mulai)->startOfDay();
+            $otherEnd = Carbon::parse($other->waktu_selesai)->startOfDay();
+
+            $overlapStart = $myStart->greaterThan($otherStart) ? $myStart : $otherStart;
+            $overlapEnd = $myEnd->lessThan($otherEnd) ? $myEnd : $otherEnd;
+            $overlapDays = $overlapStart->lte($overlapEnd)
+                ? (int) $overlapStart->diffInDays($overlapEnd, true) + 1
+                : 0;
+
+            $clashingNames = $targetUsers
+                ->filter(fn (string $name, int $id): bool => (int) $other->user_id === $id
+                    || $other->lampiranUsers->contains('id', $id))
+                ->values()
+                ->all();
+
+            return [
+                'surat_tugas' => $other,
+                'nomor_surat' => (string) ($other->nomor_surat ?: "#{$other->id}"),
+                'survey_name' => (string) ($other->survey?->name ?? $other->keperluan ?? 'Kegiatan'),
+                'status' => (string) ($other->status ?? 'pending'),
+                'periode' => \App\Services\SuratTugasPdfService::formatPeriodeTugas($other->waktu_mulai, $other->waktu_selesai),
+                'duration_days' => $other->getDurationDays(),
+                'overlap_periode' => $overlapDays > 0
+                    ? \App\Services\SuratTugasPdfService::formatPeriodeTugas($overlapStart, $overlapEnd)
+                    : '-',
+                'overlap_days' => $overlapDays,
+                'is_long_duration' => $other->isLongDuration(),
+                'clashing_users' => $clashingNames,
+            ];
+        })->values()->all();
+    }
+
     /**
      * Classify overlapping Surat Tugas into blocking (both < 30 days) vs soft (either >= 30 days).
      *

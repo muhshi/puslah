@@ -456,4 +456,74 @@ class SuratTugasSmartOverlapTest extends TestCase
         $createdBypass = SuratTugas::where('survey_id', $susenas->id)->where('user_id', $pegawai->id)->firstOrFail();
         $this->assertSame('Pelatihan hanya sesi pagi, lapangan sore hari', $createdBypass->overlap_reason);
     }
+
+    public function test_get_overlap_details_computes_exact_intersection_ranges_and_renders_modal(): void
+    {
+        $kepala = User::factory()->create(['name' => 'Kepala BPS']);
+        $kepala->assignRole('Kepala');
+
+        $murian = User::factory()->create(['name' => 'MURIAN']);
+        $ubinan = Survey::create(['name' => 'Ubinan Tanaman Pangan SR 3', 'is_active' => true]);
+        $palawija = Survey::create(['name' => 'Updating Ubinan Palawija SR 1', 'is_active' => true]);
+        $ksa = Survey::create(['name' => 'Survei KSA Padi Desember', 'is_active' => true]);
+
+        $year = now()->year;
+        $stUbinan = $this->createSt($murian, $ubinan, "{$year}-09-01", "{$year}-12-31", 701);
+        $stPalawija = $this->createSt($murian, $palawija, "{$year}-12-15", "{$year}-12-31", 702);
+        $stKsa = $this->createSt(
+            $murian,
+            $ksa,
+            "{$year}-12-21",
+            "{$year}-12-31",
+            703,
+            'Jadwal lapangan KSA berbeda hari dengan Updating Palawija'
+        );
+
+        $details = $stKsa->getOverlapDetails();
+        $this->assertCount(2, $details);
+        $this->assertSame($stUbinan->nomor_surat, $details[0]['nomor_surat']);
+        $this->assertSame('Ubinan Tanaman Pangan SR 3', $details[0]['survey_name']);
+        $this->assertSame(11, $details[0]['overlap_days']);
+        $this->assertTrue($details[0]['is_long_duration']);
+
+        $this->assertSame($stPalawija->nomor_surat, $details[1]['nomor_surat']);
+        $this->assertSame('Updating Ubinan Palawija SR 1', $details[1]['survey_name']);
+        $this->assertSame(11, $details[1]['overlap_days']);
+        $this->assertFalse($details[1]['is_long_duration']);
+
+        // Render modal view directly & via table column action in ListSuratTugas
+        $html = view('filament.resources.surat-tugas-resource.overlap-detail-modal', [
+            'record' => $stKsa->load(['survey', 'user', 'lampiranUsers']),
+            'overlaps' => $details,
+        ])->render();
+
+        $this->assertStringContainsString('Survei KSA Padi Desember', $html);
+        $this->assertStringContainsString('Ubinan Tanaman Pangan SR 3', $html);
+        $this->assertStringContainsString('Updating Ubinan Palawija SR 1', $html);
+        $this->assertStringContainsString('11 hari', $html);
+        $this->assertStringContainsString('Jadwal lapangan KSA berbeda hari dengan Updating Palawija', $html);
+
+        $this->actingAs($kepala);
+        $action = \Filament\Actions\Testing\TestAction::make('viewOverlapDetail')->table($stKsa);
+
+        $test = Livewire::test(ListSuratTugas::class)
+            ->assertSee('⚠️ Beririsan (klik detail)')
+            ->assertSeeHtml('viewOverlapDetail')
+            ->mountAction($action)
+            ->assertActionMounted($action);
+
+        $mountedAction = $test->instance()->getMountedAction();
+        $this->assertNotNull($mountedAction);
+        $this->assertSame('Detail Irisan Jadwal Surat Tugas', (string) $mountedAction->getModalHeading());
+        $modalHtml = (string) $mountedAction->getModalContent();
+        $this->assertStringContainsString('Ubinan Tanaman Pangan SR 3', $modalHtml);
+        $this->assertStringContainsString('Updating Ubinan Palawija SR 1', $modalHtml);
+        $this->assertStringContainsString('11 hari', $modalHtml);
+
+        // Non-overlapping record cannot mount the overlap detail modal
+        $disabledAction = \Filament\Actions\Testing\TestAction::make('viewOverlapDetail')->table($stUbinan);
+        Livewire::test(ListSuratTugas::class)
+            ->mountAction($disabledAction)
+            ->assertActionNotMounted($disabledAction);
+    }
 }
